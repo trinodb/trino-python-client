@@ -9,6 +9,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+import datetime
 import json
 import threading
 import uuid
@@ -35,6 +36,7 @@ from trino.dbapi import Binary
 from trino.dbapi import connect
 from trino.dbapi import Connection
 from trino.dbapi import Cursor
+from trino.dbapi import TimeFromTicks
 
 
 @patch("trino.dbapi.trino.client")
@@ -545,3 +547,11 @@ def test_format_prepared_param_binary(value, expected):
     assert cursor._format_prepared_param(value) == expected
     # Round trip through Binary(), as SQLAlchemy's _Binary.bind_processor does.
     assert cursor._format_prepared_param(Binary(value)) == expected
+
+
+# Whole seconds only because TimeFromTicks drops the fractional part.
+@pytest.mark.parametrize("ticks", [0, 1, 1735689600, 2147483647])
+def test_time_from_ticks(ticks):
+    result = TimeFromTicks(ticks)
+    assert isinstance(result, datetime.time)
+    assert result == datetime.datetime.fromtimestamp(ticks).time()
