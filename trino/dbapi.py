@@ -25,6 +25,7 @@ from collections.abc import Callable
 from decimal import Decimal
 from itertools import islice
 from threading import Lock
+from time import localtime
 from time import time
 from typing import Any
 from typing import Dict
@@ -813,7 +814,7 @@ TimestampFromTicks = datetime.datetime.fromtimestamp
 
 
 def TimeFromTicks(ticks):
-    return datetime.time(*datetime.localtime(ticks)[3:6])
+    return Time(*localtime(ticks)[3:6])
 
 
 def Binary(value):
