@@ -117,9 +117,6 @@ class TimeValueMapper(ValueMapper[time]):
             _fraction_to_decimal(remaining_fractional_seconds)
         ).round_to(self.precision).to_python_type()
 
-    def _add_second(self, time_value: time) -> time:
-        return (datetime.combine(datetime(1, 1, 1), time_value) + timedelta(seconds=1)).time()
-
 
 class TimeWithTimeZoneValueMapper(TimeValueMapper):
     def map(self, value: Any) -> Optional[time]:

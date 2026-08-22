@@ -125,13 +125,13 @@ def test_stats_callback_invoked_while_query_is_running(trino_connection):
 def test_select_query_result_iteration(trino_connection):
     cur0 = trino_connection.cursor()
     cur0.execute("SELECT custkey FROM tpch.sf1.customer LIMIT 10")
-    rows0 = cur0.genall()
+    rows0 = list(cur0)
 
     cur1 = trino_connection.cursor()
     cur1.execute("SELECT custkey FROM tpch.sf1.customer LIMIT 10")
     rows1 = cur1.fetchall()
 
-    assert len(list(rows0)) == len(rows1)
+    assert len(rows0) == len(rows1)
 
 
 @pytest.mark.parametrize(

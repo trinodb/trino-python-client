@@ -764,9 +764,6 @@ class Cursor:
 
         return list(map(lambda x: DescribeOutput.from_row(x), result))
 
-    def genall(self):
-        return self._query.result
-
     def fetchall(self) -> List[List[Any]]:
         return list(iter(self.fetchone, None))
 
