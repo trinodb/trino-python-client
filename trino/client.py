@@ -53,6 +53,7 @@ from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime
+from datetime import timezone
 from email.utils import parsedate_to_datetime
 from enum import Enum
 from time import sleep
@@ -1168,8 +1169,10 @@ def _retry_with(handle_retry, handled_exceptions, conditions, max_attempts):
                     error = None
                     if any(guard(result) for guard in conditions):
                         if not last_attempt:
+                            retry_after = None
                             if result.status_code == 429 and "Retry-After" in result.headers:
                                 retry_after = _parse_retry_after_header(result.headers.get("Retry-After"))
+                            if retry_after is not None:
                                 handle_retry_sleep = _RetryAfterSleep(retry_after)
                                 handle_retry_sleep.retry()
                             else:
@@ -1194,14 +1197,20 @@ def _retry_with(handle_retry, handled_exceptions, conditions, max_attempts):
 
 
 def _parse_retry_after_header(retry_after):
+    """Return the delay in seconds or None if the value can't be parsed."""
     if isinstance(retry_after, int):
         return retry_after
     elif isinstance(retry_after, str) and retry_after.isdigit():
         return int(retry_after)
     else:
-        retry_date = parsedate_to_datetime(retry_after)
-        now = datetime.utcnow()
-        return (retry_date - now).total_seconds()
+        try:
+            retry_date = parsedate_to_datetime(retry_after)
+            now = datetime.now(timezone.utc)
+            return max(0, (retry_date - now).total_seconds())
+        except (TypeError, ValueError):
+            # TypeError comes from dates without a time zone
+            logger.debug("ignoring unsupported Retry-After value: %s", retry_after)
+            return None
 
 
 # Trino Spooled protocol transfer objects

@@ -15,6 +15,8 @@ import threading
 import time
 import urllib
 import uuid
+from datetime import datetime
+from datetime import timezone
 from typing import Dict
 from typing import Optional
 from unittest import mock
@@ -45,6 +47,7 @@ from trino import constants
 from trino.auth import _OAuth2KeyRingTokenCache
 from trino.auth import _OAuth2TokenBearer
 from trino.client import _DelayExponential
+from trino.client import _parse_retry_after_header
 from trino.client import _retry_with
 from trino.client import _RetryWithExponentialBackoff
 from trino.client import ClientSession
@@ -1008,6 +1011,17 @@ def recorded_sleeps(monkeypatch):
     return sleeps
 
 
+@pytest.fixture
+def frozen_now(monkeypatch):
+    """Freeze the client's clock at 2026-12-11 12:00:00 UTC."""
+    class FrozenDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 11, 12, 0, 0, tzinfo=timezone.utc).astimezone(tz)
+
+    monkeypatch.setattr("trino.client.datetime", FrozenDatetime)
+
+
 class RetryRecorder:
     def __init__(self, error=None, result=None):
         self.__name__ = "RetryRecorder"
@@ -1102,8 +1116,14 @@ def test_5XX_error_retry(status_code, attempts, recorded_sleeps, monkeypatch):
     assert len(recorded_sleeps) == 2 * (attempts - 1)
 
 
-@pytest.mark.parametrize("retry_after", (2, "2"))
-def test_429_error_retry(monkeypatch, recorded_sleeps, retry_after):
+@pytest.mark.parametrize("retry_after, expected_sleep", [
+    (2, 2),
+    ("2", 2),
+    ("Fri, 11 Dec 2026 12:00:10 GMT", 10),
+    ("Fri, 11 Dec 2026 11:59:50 GMT", 0),
+])
+@pytest.mark.usefixtures("frozen_now")
+def test_429_error_retry(monkeypatch, recorded_sleeps, retry_after, expected_sleep):
     http_resp = TrinoRequest.http.Response()
     http_resp.status_code = 429
     http_resp.headers["Retry-After"] = retry_after
@@ -1129,7 +1149,30 @@ def test_429_error_retry(monkeypatch, recorded_sleeps, retry_after):
     req.get("URL")
     assert get_retry.retry_count == req.max_attempts
 
-    assert recorded_sleeps == [int(retry_after)] * ((req.max_attempts - 1) * 2)
+    assert recorded_sleeps == [expected_sleep] * ((req.max_attempts - 1) * 2)
+
+
+@pytest.mark.parametrize("retry_after", ["", "invalid", "1.5", "Fri Dec 11 12:00:10 2026"])
+def test_429_error_retry_with_unsupported_retry_after(monkeypatch, recorded_sleeps, retry_after):
+    http_resp = TrinoRequest.http.Response()
+    http_resp.status_code = 429
+    http_resp.headers["Retry-After"] = retry_after
+
+    post_retry = RetryRecorder(result=http_resp)
+    monkeypatch.setattr(TrinoRequest.http.Session, "post", post_retry)
+
+    req = TrinoRequest(
+        host="coordinator",
+        port=8080,
+        client_session=ClientSession(user="test"),
+        max_attempts=3,
+        handle_retry=_RetryWithExponentialBackoff(base=1, jitter=False),
+    )
+
+    response = req.post("URL")
+    assert response.status_code == 429
+    assert post_retry.retry_count == 3
+    assert recorded_sleeps == [2, 4]
 
 
 @pytest.mark.usefixtures("recorded_sleeps")
@@ -1830,3 +1873,18 @@ def test_execute_drains_spooled_update_query_with_trailing_page():
     assert query.stats["state"] == "FINISHED"
     # The count row survives draining and the rows stay lazily iterable.
     assert list(result) == [[3]]
+
+
+@pytest.mark.parametrize("retry_after,expected", [(0, 0), (7, 7), ("0", 0), ("7", 7)])
+def test_parse_retry_after_header_delay_seconds(retry_after, expected):
+    assert _parse_retry_after_header(retry_after) == expected
+
+
+@pytest.mark.parametrize("retry_after,expected", [
+    ("Fri, 11 Dec 2026 12:00:10 GMT", 10),
+    ("Fri, 11 Dec 2026 12:00:00 GMT", 0),
+    ("Fri, 11 Dec 2026 11:59:50 GMT", 0),
+])
+@pytest.mark.usefixtures("frozen_now")
+def test_parse_retry_after_header_http_date(retry_after, expected):
+    assert _parse_retry_after_header(retry_after) == expected
