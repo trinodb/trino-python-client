@@ -46,21 +46,17 @@ def _spooled_fetch_response():
     return resp
 
 
-@pytest.mark.parametrize("heartbeat_interval", (30.0, None))
-def test_fetch_passes_request_and_interval_to_segment_iterator(heartbeat_interval):
-    session = ClientSession(user="test", encoding="json", heartbeat_interval=heartbeat_interval)
+def test_fetch_returns_segment_iterator():
+    session = ClientSession(user="test", encoding="json")
     req = TrinoRequest(host="coordinator", port=8080, client_session=session, http_scheme="http")
     req._next_uri = "http://coordinator/v1/statement/q1/1"
     query = TrinoQuery(req, query="SELECT 1")
     query._row_mapper = mock.Mock()
 
     with mock.patch.object(req, "get", return_value=_spooled_fetch_response()):
-        with mock.patch("trino.client.SegmentIterator") as MockSI:
-            MockSI.return_value = iter([])
-            query.fetch()
+        result = query.fetch()
 
-    assert MockSI.call_args.kwargs["request"] is req
-    assert MockSI.call_args.kwargs["heartbeat_interval"] == heartbeat_interval
+    assert isinstance(result, SegmentIterator)
 
 
 class _FakeSpooledSegment(SpooledSegment):

@@ -2066,9 +2066,12 @@ def _heartbeat_head_urls(session, query_id):
 
 
 def _assert_heartbeats_sent(session, query_id):
+    # The callers pause three times for longer than the interval while later pages are
+    # pending. The row served after each pause sends one HEAD. Slow row processing can
+    # add more.
     heartbeat_urls = _heartbeat_head_urls(session, query_id)
-    assert len(heartbeat_urls) > 0, (
-        f"Expected at least one heartbeat HEAD request for query {query_id}, "
+    assert len(heartbeat_urls) >= 3, (
+        f"Expected at least 3 heartbeat HEAD requests for query {query_id}, "
         f"but the client sent HEAD only to {session.sent_head_urls}"
     )
 
@@ -2077,7 +2080,7 @@ def _assert_heartbeats_sent(session, query_id):
     trino_version() <= 466,
     reason="spooling protocol was introduced in version 466"
 )
-def test_heartbeat_head_requests_during_spooled_download(run_trino):
+def test_heartbeat_head_requests_while_caller_is_slow_with_spooling(run_trino):
     host, port = run_trino
     session = _HeadCountingSession()
     conn = trino.dbapi.Connection(
@@ -2087,16 +2090,50 @@ def test_heartbeat_head_requests_during_spooled_download(run_trino):
     )
 
     cur = conn.cursor()
-    cur.execute("""SELECT l.*
-    FROM tpch.tiny.lineitem l, TABLE(sequence(
-        start => 1,
-        stop => 5,
-        step => 1)) n""")
+    cur.execute("SELECT * FROM tpch.tiny.lineitem")
     query_id = cur.query_id
-    cur.fetchall()
+    # Pause while later pages are still pending. Once the last page arrives the query is
+    # finished and nothing needs a heartbeat while the client downloads the segments.
+    for _ in range(3):
+        assert cur.fetchone() is not None
+        t.sleep(0.3)
+    remaining_rows = cur.fetchall()
     cur.close()
 
     _assert_heartbeats_sent(session, query_id)
+    assert 3 + len(remaining_rows) == 60175
+
+
+@pytest.mark.parametrize("heartbeat_interval, expect_heartbeats", [(0.2, True), (None, False)])
+def test_heartbeat_head_requests_while_caller_is_slow(run_trino, heartbeat_interval, expect_heartbeats):
+    host, port = run_trino
+    session = _HeadCountingSession()
+    conn = trino.dbapi.Connection(
+        host=host, port=port, user="test", source="test",
+        max_attempts=1, encoding=None, heartbeat_interval=heartbeat_interval,
+        http_session=session,
+    )
+
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM tpch.tiny.lineitem")
+    query_id = cur.query_id
+    # Each fetched row checks whether a full interval passed since the last
+    # processed response and sends a HEAD if so. Model a slow consumer that
+    # asks for one row at a time with a pause between requests longer than
+    # the interval.
+    for _ in range(3):
+        assert cur.fetchone() is not None
+        t.sleep(0.3)
+    remaining_rows = cur.fetchall()
+    cur.close()
+
+    # Heartbeats must not drop rows. tpch.tiny.lineitem has 60175.
+    assert 3 + len(remaining_rows) == 60175
+
+    if expect_heartbeats:
+        _assert_heartbeats_sent(session, query_id)
+    else:
+        assert _heartbeat_head_urls(session, query_id) == []
 
 
 def get_cursor(legacy_prepared_statements, run_trino):
