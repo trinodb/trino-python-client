@@ -1164,21 +1164,24 @@ def _retry_with(handle_retry, handled_exceptions, conditions, max_attempts):
             error = None
             result = None
             for attempt in range(1, max_attempts + 1):
+                last_attempt = attempt == max_attempts
                 try:
                     result = func(*args, **kwargs)
                     if any(guard(result) for guard in conditions):
-                        if result.status_code == 429 and "Retry-After" in result.headers:
-                            retry_after = _parse_retry_after_header(result.headers.get("Retry-After"))
-                            handle_retry_sleep = _RetryAfterSleep(retry_after)
-                            handle_retry_sleep.retry()
-                        else:
-                            handle_retry.retry(func, args, kwargs, None, attempt)
+                        if not last_attempt:
+                            if result.status_code == 429 and "Retry-After" in result.headers:
+                                retry_after = _parse_retry_after_header(result.headers.get("Retry-After"))
+                                handle_retry_sleep = _RetryAfterSleep(retry_after)
+                                handle_retry_sleep.retry()
+                            else:
+                                handle_retry.retry(func, args, kwargs, None, attempt)
                         continue
                     return result
                 except Exception as err:
                     error = err
                     if any(isinstance(err, exc) for exc in handled_exceptions):
-                        handle_retry.retry(func, args, kwargs, err, attempt)
+                        if not last_attempt:
+                            handle_retry.retry(func, args, kwargs, err, attempt)
                         continue
                     break
             logger.info("failed after %s attempts", attempt)

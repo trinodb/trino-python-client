@@ -1072,8 +1072,7 @@ def test_authentication_fail_retry(auth_class, retry_exception_class, monkeypatc
     (503, 3),
     (504, 3),
 ])
-@pytest.mark.usefixtures("recorded_sleeps")
-def test_5XX_error_retry(status_code, attempts, monkeypatch):
+def test_5XX_error_retry(status_code, attempts, recorded_sleeps, monkeypatch):
     http_resp = TrinoRequest.http.Response()
     http_resp.status_code = status_code
 
@@ -1098,10 +1097,11 @@ def test_5XX_error_retry(status_code, attempts, monkeypatch):
     req.get("URL")
     assert get_retry.retry_count == attempts
 
+    assert len(recorded_sleeps) == 2 * (attempts - 1)
+
 
 @pytest.mark.parametrize("retry_after", (2, "2"))
-@pytest.mark.usefixtures("recorded_sleeps")
-def test_429_error_retry(monkeypatch, retry_after):
+def test_429_error_retry(monkeypatch, recorded_sleeps, retry_after):
     http_resp = TrinoRequest.http.Response()
     http_resp.status_code = 429
     http_resp.headers["Retry-After"] = retry_after
@@ -1126,6 +1126,8 @@ def test_429_error_retry(monkeypatch, retry_after):
 
     req.get("URL")
     assert get_retry.retry_count == req.max_attempts
+
+    assert recorded_sleeps == [int(retry_after)] * ((req.max_attempts - 1) * 2)
 
 
 def test_empty_200_response_retry(monkeypatch):
@@ -1344,8 +1346,7 @@ class SomeException(Exception):
     pass
 
 
-@pytest.mark.usefixtures("recorded_sleeps")
-def test_retry_with():
+def test_retry_with(recorded_sleeps):
     max_attempts = 3
     with_retry = _retry_with(
         handle_retry=_RetryWithExponentialBackoff(),
@@ -1365,9 +1366,20 @@ def test_retry_with():
                 return
             raise SomeException(self.attempt)
 
-    with_retry(FailerUntil(2).__call__)()
-    with pytest.raises(SomeException):
-        with_retry(FailerUntil(3).__call__)()
+    # succeeds on the last attempt: waits after each of the two failed attempts
+    succeeding = FailerUntil(2)
+    with_retry(succeeding.__call__)()
+    assert succeeding.attempt == max_attempts
+    assert len(recorded_sleeps) == 2
+
+    recorded_sleeps.clear()
+
+    # fails on every attempt: raises the last exception, without waiting after the last attempt
+    failing = FailerUntil(3)
+    with pytest.raises(SomeException, match="3"):
+        with_retry(failing.__call__)()
+    assert failing.attempt == max_attempts
+    assert len(recorded_sleeps) == max_attempts - 1
 
 
 def assert_headers_with_roles(headers: Dict[str, str], roles: Optional[str]):
