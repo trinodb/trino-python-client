@@ -1071,6 +1071,11 @@ def test_authentication_fail_retry(auth_class, retry_exception_class, monkeypatc
     (502, 3),
     (503, 3),
     (504, 3),
+    (520, 3),
+    (521, 3),
+    (522, 3),
+    (523, 3),
+    (524, 3),
 ])
 def test_5XX_error_retry(status_code, attempts, recorded_sleeps, monkeypatch):
     http_resp = TrinoRequest.http.Response()
@@ -1178,7 +1183,11 @@ def test_empty_200_transport_response_does_not_retry(method_name, monkeypatch):
 
 
 @pytest.mark.parametrize("status_code", [
-    501
+    501,
+    # Cloudflare TLS/configuration errors not treated as transient
+    525,
+    526,
+    530,
 ])
 def test_error_no_retry(status_code, monkeypatch):
     http_resp = TrinoRequest.http.Response()

@@ -647,20 +647,14 @@ class TrinoRequest:
         with_retry = _retry_with(
             self._handle_retry,
             handled_exceptions=self._exceptions,
-            conditions=(
-                # need retry when there is no exception but the status code is 429, 502, 503, or 504
-                lambda response: getattr(response, "status_code", None)
-                in (429, 502, 503, 504),
-            ),
+            conditions=(self._possibly_transient_error,),
             max_attempts=self._max_attempts,
         )
         with_statement_retry = _retry_with(
             self._handle_retry,
             handled_exceptions=self._exceptions,
             conditions=(
-                # need retry when there is no exception but the status code is 429, 502, 503, or 504
-                lambda response: getattr(response, "status_code", None)
-                in (429, 502, 503, 504),
+                self._possibly_transient_error,
                 # need retry when the server returns 200 with an empty body (transient under load)
                 lambda response: getattr(response, "status_code", None) == 200
                 and not getattr(response, "content", b""),
@@ -673,6 +667,14 @@ class TrinoRequest:
         self._post_statement = with_statement_retry(self._http_session.post)
         self._delete = with_retry(self._http_session.delete)
         self._head = with_retry(self._http_session.head)
+
+    @staticmethod
+    def _possibly_transient_error(response) -> bool:
+        return (
+            getattr(response, "status_code", None)
+            # 520 to 524 are status codes for Cloudflare errors
+            in (429, 502, 503, 504, 520, 521, 522, 523, 524)
+        )
 
     def get_url(self, path: str) -> str:
         return "{protocol}://{host}:{port}{path}".format(
