@@ -1135,6 +1135,32 @@ def test_429_error_retry(monkeypatch, recorded_sleeps, retry_after):
     assert recorded_sleeps == [int(retry_after)] * ((req.max_attempts - 1) * 2)
 
 
+@pytest.mark.usefixtures("recorded_sleeps")
+def test_502_after_error_does_not_raise(monkeypatch):
+    first_attempt = True
+
+    def mock_post(*args, **kwargs):
+        nonlocal first_attempt
+        if first_attempt:
+            first_attempt = False
+            raise TrinoRequest.HTTP_EXCEPTIONS[0]()
+        resp = TrinoRequest.http.Response()
+        resp.status_code = 502
+        return resp
+
+    monkeypatch.setattr(TrinoRequest.http.Session, "post", mock_post)
+
+    req = TrinoRequest(
+        host="coordinator",
+        port=8080,
+        client_session=ClientSession(user="test"),
+        max_attempts=2,
+    )
+
+    resp = req.post("URL")
+    assert resp.status_code == 502
+
+
 def test_empty_200_response_retry(monkeypatch):
     http_resp = TrinoRequest.http.Response()
     http_resp.status_code = 200
