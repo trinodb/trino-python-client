@@ -1169,6 +1169,7 @@ def _retry_with(handle_retry, handled_exceptions, conditions, max_attempts):
                 last_attempt = attempt == max_attempts
                 try:
                     result = func(*args, **kwargs)
+                    error = None
                     if any(guard(result) for guard in conditions):
                         if not last_attempt:
                             if result.status_code == 429 and "Retry-After" in result.headers:
