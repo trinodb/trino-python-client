@@ -87,7 +87,6 @@ setup(
     install_requires=[
         # no PyPy wheels available, the json+lz4 encoding is unavailable on PyPy unless lz4 is installed explicitly
         "lz4 ; platform_python_implementation != 'PyPy'",
-        "orjson >= 3.11.0 ; platform_python_implementation != 'PyPy'",
         "python-dateutil",
         "pytz",
         # CVE-2024-47081
