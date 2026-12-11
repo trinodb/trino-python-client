@@ -6,6 +6,33 @@ list](https://github.com/trinodb/trino-python-client/tags), the
 [README](https://github.com/trinodb/trino-python-client/blob/master/README.md)
 and the [PyPI page](https://pypi.org/project/trino/).
 
+## Release 0.341.0
+
+* Fix query results containing wrong keys in `MAP` values due to
+  [CVE-2026-111182](https://nvd.nist.gov/vuln/detail/CVE-2026-111182) in `orjson`.
+  The client no longer depends on `orjson`.
+  ([#661](https://github.com/trinodb/trino-python-client/issues/661))
+* Retry requests that returned status codes 520 to 524.
+  ([#659](https://github.com/trinodb/trino-python-client/issues/659))
+* Fix queries failing instead of being retried when the server responds with
+  HTTP 429 and a `Retry-After` header that isn't a number of seconds.
+  ([#662](https://github.com/trinodb/trino-python-client/issues/662))
+* Fix creating `TIME` values with `trino.dbapi.TimeFromTicks`.
+  ([#665](https://github.com/trinodb/trino-python-client/pull/665))
+* Add support for Python 3.14 and 3.15 and drop support for Python 3.9 and 3.10
+  which are end-of-life.
+  ([#657](https://github.com/trinodb/trino-python-client/pull/657))
+* `lz4` and `requests_kerberos` are no longer installed on PyPy since they need
+  to be compiled from source there. Install them explicitly to use the
+  `json+lz4` encoding or Kerberos.
+  ([#657](https://github.com/trinodb/trino-python-client/pull/657))
+
+### Breaking Changes
+
+* Remove the undocumented `Cursor.genall` method. Iterate over the cursor
+  instead.
+  ([#665](https://github.com/trinodb/trino-python-client/pull/665))
+
 ## Release 0.340.0
 
 * Fix `AttributeError` when binding `bytes` values for `VARBINARY` columns,
