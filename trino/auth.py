@@ -59,7 +59,9 @@ class KerberosAuthentication(Authentication):
         self,
         config: Optional[str] = None,
         service_name: Optional[str] = None,
-        mutual_authentication: int = MUTUAL_REQUIRED,
+        # Trino does not send a mutual authentication token when it accepts a request,
+        # so requiring one fails every request. A token is still verified if one is sent.
+        mutual_authentication: int = MUTUAL_OPTIONAL,
         force_preemptive: bool = False,
         hostname_override: Optional[str] = None,
         sanitize_mutual_error_response: bool = True,
