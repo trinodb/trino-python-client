@@ -935,6 +935,9 @@ def test_map(trino_connection):
                        "ARRAY[CAST('hello' AS VARCHAR), CAST('null' AS VARCHAR)], "
                        "ARRAY[CAST('hello' AS VARCHAR), null])",
                    python={'hello': 'hello', 'null': None})
+        # keys that a JSON parser caching keys by a weak hash confuses with each other (CVE-2026-111182)
+        .add_field(sql="MAP(ARRAY['admin', 'group:tkim2bobgfja6gmln7n'], ARRAY[1, 2])",
+                   python={'admin': 1, 'group:tkim2bobgfja6gmln7n': 2})
         .add_field(sql="MAP(ARRAY[CAST('a' AS CHAR(4)), CAST('null' AS CHAR(4))], ARRAY[CAST('a' AS CHAR), null])",
                    python={'a   ': 'a', 'null': None})
         .add_field(sql="MAP(ARRAY[X'', X'65683F', X'00'], ARRAY[X'', X'65683F', null])",

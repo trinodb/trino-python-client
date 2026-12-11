@@ -10,6 +10,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 import base64
+import json
 import threading
 import time
 import urllib
@@ -23,10 +24,6 @@ from zoneinfo import ZoneInfoNotFoundError
 
 import httpretty
 import keyring
-try:
-    import orjson as json
-except ImportError:
-    import json
 import pytest
 import requests
 from httpretty import httprettified

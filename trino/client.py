@@ -40,6 +40,7 @@ import base64
 import copy
 import functools
 import itertools
+import json
 import os
 import random
 import re
@@ -72,11 +73,6 @@ except ImportError as err:
     _LZ4_ERROR = str(err)
 else:
     _LZ4_ERROR = None
-
-try:
-    import orjson as json
-except ImportError:
-    import json
 
 import requests
 from requests import Response

@@ -54,7 +54,6 @@ tox
 ### Key dependencies
 
 - `requests` - HTTP transport
-- `orjson` (CPython) / `json` (PyPy) - JSON parsing, selected at import time in `client.py`
 - `lz4`, `zstandard` - Response decompression
 - `python-dateutil`, `pytz`, `tzlocal` - Timezone/datetime handling
 
