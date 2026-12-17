@@ -15,6 +15,7 @@ import threading
 import time
 import urllib
 import uuid
+import warnings
 from datetime import datetime
 from datetime import timezone
 from typing import Dict
@@ -1076,6 +1077,58 @@ def test_authentication_fail_retry(auth_class, retry_exception_class, monkeypatc
     with pytest.raises(retry_exception_class):
         req.get("URL")
     assert get_retry.retry_count == attempts
+
+
+@pytest.mark.parametrize(
+    "auth_class",
+    [
+        pytest.param(KerberosAuthentication, marks=requires_kerberos),
+        pytest.param(GSSAPIAuthentication, marks=requires_gssapi),
+    ]
+)
+def test_authentication_ca_bundle_deprecated(auth_class):
+    with pytest.warns(DeprecationWarning) as record:
+        auth = auth_class(ca_bundle="/path/to/ca.pem")
+
+    assert len(record) == 1
+    assert record[0].category is DeprecationWarning
+    assert str(record[0].message) == (
+        "ca_bundle is deprecated, use the verify argument of trino.dbapi.connect instead"
+    )
+    assert record[0].filename == __file__
+
+    req = TrinoRequest(
+        host="coordinator",
+        port=8443,
+        client_session=ClientSession(user="test"),
+        http_scheme=constants.HTTPS,
+        auth=auth,
+        verify=False,
+    )
+    assert req._http_session.verify == "/path/to/ca.pem"
+
+
+@pytest.mark.parametrize(
+    "auth_class",
+    [
+        pytest.param(KerberosAuthentication, marks=requires_kerberos),
+        pytest.param(GSSAPIAuthentication, marks=requires_gssapi),
+    ]
+)
+def test_authentication_without_ca_bundle(auth_class):
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        auth = auth_class()
+
+    req = TrinoRequest(
+        host="coordinator",
+        port=8443,
+        client_session=ClientSession(user="test"),
+        http_scheme=constants.HTTPS,
+        auth=auth,
+        verify=False,
+    )
+    assert req._http_session.verify is False
 
 
 @pytest.mark.parametrize("status_code, attempts", [
