@@ -276,7 +276,7 @@ class Connection:
         self._http_session.close()
 
     def start_transaction(self):
-        self._transaction = Transaction(self._create_request())
+        self._transaction = Transaction(self._create_request(), self.isolation_level)
         self._transaction.begin()
         return self._transaction
 
