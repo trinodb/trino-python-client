@@ -20,7 +20,7 @@ from typing import List
 from typing import Optional
 from typing import Tuple
 from typing import Union
-from urllib.parse import unquote_plus
+from urllib.parse import unquote
 
 from sqlalchemy import exc
 from sqlalchemy import sql
@@ -28,6 +28,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.engine.base import Connection
 from sqlalchemy.engine.default import DefaultDialect
 from sqlalchemy.engine.default import DefaultExecutionContext
+from sqlalchemy.engine.url import make_url
 from sqlalchemy.engine.url import URL
 from sqlalchemy.sql import sqltypes
 
@@ -46,6 +47,10 @@ from trino.sqlalchemy import datatype
 from trino.sqlalchemy import error
 
 logger = logging.get_logger(__name__)
+
+# SQLAlchemy 2.1 and later percent-decode the database part of a URL in make_url.
+# Older versions leave it encoded for the dialect to decode.
+_SQLALCHEMY_DECODES_URL_DATABASE = make_url("trino:///%41").database == "A"
 
 colspecs = {
     sqltypes.JSON.JSONIndexType: JSONIndexType,
@@ -124,14 +129,16 @@ class TrinoDialect(DefaultDialect):
         if url.port:
             kwargs["port"] = url.port
 
-        # url.database (catalog and schema) is the one component SQLAlchemy leaves
-        # url-encoded, so it still needs decoding here.
+        # The catalog and schema are percent-decoded the way SQLAlchemy 2.1 decodes
+        # url.database. A '+' stays a literal plus sign.
         db_parts = (url.database or "system").split("/")
+        if not _SQLALCHEMY_DECODES_URL_DATABASE:
+            db_parts = [unquote(part) for part in db_parts]
         if len(db_parts) == 1:
-            kwargs["catalog"] = unquote_plus(db_parts[0])
+            kwargs["catalog"] = db_parts[0]
         elif len(db_parts) == 2:
-            kwargs["catalog"] = unquote_plus(db_parts[0])
-            kwargs["schema"] = unquote_plus(db_parts[1])
+            kwargs["catalog"] = db_parts[0]
+            kwargs["schema"] = db_parts[1]
         else:
             raise ValueError(f"Unexpected database format {url.database}")
 

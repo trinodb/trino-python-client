@@ -416,11 +416,8 @@ def test_trino_connection_basic_auth_with_plus_in_credentials(userinfo, expected
 
 
 def test_trino_connection_query_params_preserve_plus():
-    # Regression for the same double-decode on the other unquote_plus call sites.
     # SQLAlchemy already decodes the query values, so a '+' round-tripped through the
-    # trino URL builder must survive. The catalog and schema are the exception: they
-    # come from url.database, which SQLAlchemy leaves url-encoded, so they are still
-    # decoded in the dialect.
+    # trino URL builder must survive.
     dialect = TrinoDialect()
     url = make_url(trino_url(
         host="host",
@@ -447,6 +444,78 @@ def test_trino_connection_query_params_preserve_plus():
     assert cparams['extra_credential'] == [("cred", "va+lue")]
     assert cparams['client_tags'] == ["ta+g"]
     assert cparams['roles'] == {"system": "ro+le"}
+
+
+@pytest.mark.parametrize(
+    "url, expected_kwargs",
+    [
+        (
+            "trino://host/ca+t/sc+h",
+            dict(host="host", catalog="ca+t", schema="sc+h", source="trino-sqlalchemy"),
+        ),
+        (
+            "trino://host/ca%2Bt/sc%2Bh",
+            dict(host="host", catalog="ca+t", schema="sc+h", source="trino-sqlalchemy"),
+        ),
+        (
+            "trino://host/ca%20t/sc%20h",
+            dict(host="host", catalog="ca t", schema="sc h", source="trino-sqlalchemy"),
+        ),
+        (
+            "trino://host/ca%25t/sc%25h",
+            dict(host="host", catalog="ca%t", schema="sc%h", source="trino-sqlalchemy"),
+        ),
+        (
+            "trino://host/ca%2520t/sc%2520h",
+            dict(host="host", catalog="ca%20t", schema="sc%20h", source="trino-sqlalchemy"),
+        ),
+        (
+            "trino://host/ca%41t",
+            dict(host="host", catalog="caAt", source="trino-sqlalchemy"),
+        ),
+    ],
+)
+def test_trino_connection_catalog_and_schema_decoding(url, expected_kwargs):
+    dialect = TrinoDialect()
+    args, kwargs = dialect.create_connect_args(make_url(url))
+
+    assert args == []
+    assert kwargs == expected_kwargs
+
+
+def test_trino_url_catalog_and_schema_round_trip():
+    dialect = TrinoDialect()
+    url = trino_url(host="host", catalog="a b+c%d", schema="f g+h%i")
+
+    assert url == "trino://host:8080/a%20b%2Bc%25d/f%20g%2Bh%25i?source=trino-sqlalchemy"
+
+    args, kwargs = dialect.create_connect_args(make_url(url))
+
+    assert args == []
+    assert kwargs == dict(host="host", port=8080, catalog="a b+c%d", schema="f g+h%i", source="trino-sqlalchemy")
+
+
+@pytest.mark.parametrize(
+    "catalog, schema, expected_message",
+    [
+        (
+            "a/b",
+            None,
+            "catalog must not contain '/'. Got 'a/b'. Pass it in connect_args instead, "
+            "e.g. create_engine(url, connect_args={'catalog': 'a/b'}).",
+        ),
+        (
+            "system",
+            "a/b",
+            "schema must not contain '/'. Got 'a/b'. Pass it in connect_args instead, "
+            "e.g. create_engine(url, connect_args={'schema': 'a/b'}).",
+        ),
+    ],
+)
+def test_trino_url_rejects_slash_in_catalog_and_schema(catalog, schema, expected_message):
+    with pytest.raises(exc.ArgumentError) as error:
+        trino_url(host="host", catalog=catalog, schema=schema)
+    assert str(error.value) == expected_message
 
 
 def test_trino_connection_jwt_auth_preserves_plus():
