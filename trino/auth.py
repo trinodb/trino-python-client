@@ -15,6 +15,7 @@ import json
 import os
 import re
 import threading
+import warnings
 import webbrowser
 from collections.abc import Callable
 from collections.abc import Mapping
@@ -39,6 +40,8 @@ from trino.constants import HEADER_USER
 from trino.constants import MAX_NT_PASSWORD_SIZE
 
 logger = trino.logging.get_logger(__name__)
+
+_CA_BUNDLE_DEPRECATED = "ca_bundle is deprecated, use the verify argument of trino.dbapi.connect instead"
 
 
 class Authentication(metaclass=abc.ABCMeta):
@@ -75,6 +78,8 @@ class KerberosAuthentication(Authentication):
         self._sanitize_mutual_error_response = sanitize_mutual_error_response
         self._principal = principal
         self._delegate = delegate
+        if ca_bundle is not None:
+            warnings.warn(_CA_BUNDLE_DEPRECATED, DeprecationWarning, stacklevel=2)
         self._ca_bundle = ca_bundle
 
     def set_http_session(self, http_session: Session) -> Session:
@@ -146,6 +151,8 @@ class GSSAPIAuthentication(Authentication):
         self._sanitize_mutual_error_response = sanitize_mutual_error_response
         self._principal = principal
         self._delegate = delegate
+        if ca_bundle is not None:
+            warnings.warn(_CA_BUNDLE_DEPRECATED, DeprecationWarning, stacklevel=2)
         self._ca_bundle = ca_bundle
 
     def set_http_session(self, http_session: Session) -> Session:
