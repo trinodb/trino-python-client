@@ -244,6 +244,25 @@ class TestTrinoDialect:
                     allow_insecure_auth=True,
                 ),
             ),
+            (
+                make_url(trino_url(
+                    user="user",
+                    host="localhost",
+                    isolation_level="REPEATABLE READ",
+                )),
+                'trino://user@localhost:8080/'
+                '?isolation_level=REPEATABLE+READ'
+                '&source=trino-sqlalchemy',
+                list(),
+                dict(
+                    host="localhost",
+                    port=8080,
+                    catalog="system",
+                    user="user",
+                    source="trino-sqlalchemy",
+                    isolation_level=IsolationLevel.REPEATABLE_READ,
+                ),
+            ),
         ],
     )
     def test_create_connect_args(
@@ -295,18 +314,55 @@ class TestTrinoDialect:
         with pytest.raises(trino.exceptions.TrinoAuthError, match="TLS/SSL is required for authentication"):
             Connection(*args, **kwargs)
 
-    def test_get_default_isolation_level(self):
-        isolation_level = self.dialect.get_default_isolation_level(mock.Mock())
-        assert isolation_level == "AUTOCOMMIT"
+    def test_create_connect_args_invalid_isolation_level(self):
+        url = make_url("trino://user@localhost/?isolation_level=bogus")
+        with pytest.raises(exc.ArgumentError) as error:
+            self.dialect.create_connect_args(url)
+        assert str(error.value) == (
+            "Invalid value 'BOGUS' for isolation_level. Valid isolation levels for 'trino' are "
+            "AUTOCOMMIT, READ UNCOMMITTED, READ COMMITTED, REPEATABLE READ, SERIALIZABLE"
+        )
 
-    def test_isolation_level(self):
+    def test_get_default_isolation_level(self):
+        dbapi_conn = Connection(host="localhost", isolation_level=IsolationLevel.READ_COMMITTED)
+        assert self.dialect.get_default_isolation_level(dbapi_conn) == "READ COMMITTED"
+
+    def test_get_isolation_level_values(self):
+        assert self.dialect.get_isolation_level_values(Connection(host="localhost")) == [
+            "AUTOCOMMIT",
+            "READ UNCOMMITTED",
+            "READ COMMITTED",
+            "REPEATABLE READ",
+            "SERIALIZABLE",
+        ]
+
+    @pytest.mark.parametrize(
+        "level, expected_level, expected_name",
+        [
+            ("AUTOCOMMIT", IsolationLevel.AUTOCOMMIT, "AUTOCOMMIT"),
+            ("READ UNCOMMITTED", IsolationLevel.READ_UNCOMMITTED, "READ UNCOMMITTED"),
+            ("READ COMMITTED", IsolationLevel.READ_COMMITTED, "READ COMMITTED"),
+            ("REPEATABLE READ", IsolationLevel.REPEATABLE_READ, "REPEATABLE READ"),
+            ("SERIALIZABLE", IsolationLevel.SERIALIZABLE, "SERIALIZABLE"),
+            ("repeatable_read", IsolationLevel.REPEATABLE_READ, "REPEATABLE READ"),
+        ],
+    )
+    def test_isolation_level(self, level: str, expected_level: IsolationLevel, expected_name: str):
         dbapi_conn = Connection(host="localhost")
 
-        self.dialect.set_isolation_level(dbapi_conn, "SERIALIZABLE")
-        assert dbapi_conn._isolation_level == IsolationLevel.SERIALIZABLE
+        self.dialect.set_isolation_level(dbapi_conn, level)
+        assert dbapi_conn.isolation_level == expected_level
+        assert self.dialect.get_isolation_level(dbapi_conn) == expected_name
 
-        isolation_level = self.dialect.get_isolation_level(dbapi_conn)
-        assert isolation_level == "SERIALIZABLE"
+    def test_set_invalid_isolation_level(self):
+        dbapi_conn = Connection(host="localhost")
+        with pytest.raises(exc.ArgumentError) as error:
+            self.dialect.set_isolation_level(dbapi_conn, "bogus")
+        assert str(error.value) == (
+            "Invalid value 'BOGUS' for isolation_level. Valid isolation levels for 'trino' are "
+            "AUTOCOMMIT, READ UNCOMMITTED, READ COMMITTED, REPEATABLE READ, SERIALIZABLE"
+        )
+        assert dbapi_conn.isolation_level == IsolationLevel.AUTOCOMMIT
 
     class _FakeCursor:
         def __init__(self, description):

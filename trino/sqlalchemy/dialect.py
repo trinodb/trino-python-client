@@ -56,13 +56,29 @@ colspecs = {
     sqltypes._Binary: VARBINARY,
 }
 
+# SQLAlchemy names isolation levels with spaces instead of underscores
+_isolation_levels = {level.name.replace("_", " "): level for level in trino_dbapi.IsolationLevel}
+
+
+def _isolation_level_name(level: str) -> str:
+    return level.replace("_", " ").upper()
+
 
 class TrinoDialect(DefaultDialect):
     def __init__(self,
                  json_serializer=None,
                  json_deserializer=None,
+                 isolation_level=None,
                  **kwargs):
-        DefaultDialect.__init__(self, **kwargs)
+        if isolation_level is not None:
+            # SQLAlchemy 2.0 compares this value with get_isolation_level when it resets a connection
+            isolation_level = _isolation_level_name(isolation_level)
+        DefaultDialect.__init__(self, isolation_level=isolation_level, **kwargs)
+        # SQLAlchemy 2.0 applies the isolation_level passed to create_engine itself. Older versions leave it
+        # to the dialect.
+        self._legacy_on_connect_isolation_level = (
+            None if hasattr(DefaultDialect, "get_isolation_level_values") else isolation_level
+        )
         self._json_serializer = json_serializer
         self._json_deserializer = json_deserializer
 
@@ -190,6 +206,9 @@ class TrinoDialect(DefaultDialect):
 
         if "roles" in url.query:
             kwargs["roles"] = json.loads(url.query["roles"])
+
+        if "isolation_level" in url.query:
+            kwargs["isolation_level"] = self._isolation_level(url.query["isolation_level"])
 
         return args, kwargs
 
@@ -499,14 +518,36 @@ class TrinoDialect(DefaultDialect):
         if dbapi_connection.transaction is not None:
             dbapi_connection.rollback()
 
+    def on_connect(self):
+        level = self._legacy_on_connect_isolation_level
+        if level is None:
+            return None
+
+        def set_isolation_level(dbapi_conn: trino_dbapi.Connection) -> None:
+            self.set_isolation_level(dbapi_conn, level)
+
+        return set_isolation_level
+
+    def get_isolation_level_values(self, dbapi_conn: trino_dbapi.Connection) -> List[str]:
+        return list(_isolation_levels)
+
     def set_isolation_level(self, dbapi_conn: trino_dbapi.Connection, level: str) -> None:
-        dbapi_conn._isolation_level = trino_dbapi.IsolationLevel[level]
+        if not isinstance(dbapi_conn, trino_dbapi.Connection):
+            # SQLAlchemy 1.3 passes its pool proxy when the level comes from execution_options
+            dbapi_conn = dbapi_conn.connection
+        dbapi_conn._isolation_level = self._isolation_level(level)
 
     def get_isolation_level(self, dbapi_conn: trino_dbapi.Connection) -> str:
-        return dbapi_conn.isolation_level.name
+        return dbapi_conn.isolation_level.name.replace("_", " ")
 
-    def get_default_isolation_level(self, dbapi_conn: trino_dbapi.Connection) -> str:
-        return trino_dbapi.IsolationLevel.AUTOCOMMIT.name
+    def _isolation_level(self, level: str) -> trino_dbapi.IsolationLevel:
+        name = _isolation_level_name(level)
+        if name not in _isolation_levels:
+            raise exc.ArgumentError(
+                f"Invalid value {name!r} for isolation_level. "
+                f"Valid isolation levels for {self.name!r} are {', '.join(_isolation_levels)}"
+            )
+        return _isolation_levels[name]
 
     def _get_full_table(self, table_name: str, schema: str = None, quote: bool = True) -> str:
         table_part = self.identifier_preparer.quote_identifier(table_name) if quote else table_name

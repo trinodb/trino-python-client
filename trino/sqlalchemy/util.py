@@ -58,6 +58,7 @@ def _url(
     verify: Optional[bool] = None,
     roles: Optional[Dict[str, str]] = None,
     allow_insecure_auth: Optional[bool] = None,
+    isolation_level: Optional[str] = None,
 ) -> str:
     """
     Composes a SQLAlchemy connection string from the given database connection
@@ -137,5 +138,8 @@ def _url(
 
     if allow_insecure_auth is not None:
         trino_url += f"&allow_insecure_auth={json.dumps(allow_insecure_auth)}"
+
+    if isolation_level is not None:
+        trino_url += f"&isolation_level={quote_plus(isolation_level)}"
 
     return trino_url

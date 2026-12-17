@@ -163,6 +163,22 @@ engine = create_engine(URL(
 ))
 ```
 
+The engine runs in `AUTOCOMMIT` mode by default. To use [transactions](#transactions), set `isolation_level` to a
+value other than `AUTOCOMMIT` in `create_engine`, in `execution_options` or in the connection string.
+
+```python
+from sqlalchemy import create_engine
+
+engine = create_engine('trino://user@localhost:8080/system', isolation_level="REPEATABLE READ")
+
+# or in connection string
+engine = create_engine('trino://user@localhost:8080/system?isolation_level=REPEATABLE+READ')
+
+# or for a single connection
+with engine.connect() as connection:
+    connection = connection.execution_options(isolation_level="REPEATABLE READ")
+```
+
 ## Authentication mechanisms
 
 ### Basic authentication

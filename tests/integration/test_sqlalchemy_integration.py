@@ -24,6 +24,7 @@ from sqlalchemy.types import ARRAY
 import trino.dbapi
 from tests.integration.conftest import trino_version
 from tests.unit.conftest import sqlalchemy_version
+from trino.sqlalchemy import URL as trino_url
 from trino.sqlalchemy.datatype import JSON
 from trino.sqlalchemy.datatype import MAP
 from trino.sqlalchemy.datatype import ROW
@@ -969,3 +970,104 @@ def test_get_indexes_returns_partitions_for_hive_table(run_trino):
         cur.execute(f"DROP CATALOG IF EXISTS {catalog_name}")
         cur.fetchall()
         conn.close()
+
+
+ISOLATION_LEVELS = ["AUTOCOMMIT", "READ UNCOMMITTED", "READ COMMITTED", "REPEATABLE READ", "SERIALIZABLE"]
+
+INVALID_ISOLATION_LEVEL_MESSAGE = (
+    "Invalid value 'BOGUS' for isolation_level. Valid isolation levels for 'trino' are "
+    "AUTOCOMMIT, READ UNCOMMITTED, READ COMMITTED, REPEATABLE READ, SERIALIZABLE"
+)
+
+
+def create_engine_with_one_connection(run_trino, url_isolation_level=None, **kwargs):
+    host, port = run_trino
+    url = trino_url(host=host, port=port, user="test", catalog="system", source="test",
+                    isolation_level=url_isolation_level)
+    return sqla.create_engine(url, connect_args={"max_attempts": 1}, pool_size=1, max_overflow=0, **kwargs)
+
+
+def assert_isolation_level(conn, level):
+    assert conn.get_isolation_level() == level
+    assert conn.execute(sqla.text("SELECT 1")).fetchall() == [(1,)]
+    transaction = conn.connection.transaction
+    if level == "AUTOCOMMIT":
+        assert transaction is None
+        return
+    rows = conn.execute(sqla.text(
+        "SELECT transaction_id, auto_commit_context FROM system.runtime.transactions "
+        f"WHERE transaction_id = '{transaction.id}'"
+    )).fetchall()
+    assert rows == [(transaction.id, False)]
+
+
+@pytest.mark.parametrize("level", ISOLATION_LEVELS)
+def test_create_engine_isolation_level(run_trino, level):
+    engine = create_engine_with_one_connection(run_trino, isolation_level=level)
+    with engine.connect() as conn:
+        assert conn.default_isolation_level == level
+        assert_isolation_level(conn, level)
+
+
+@pytest.mark.parametrize(
+    "url_isolation_level, level",
+    [
+        ("AUTOCOMMIT", "AUTOCOMMIT"),
+        ("READ UNCOMMITTED", "READ UNCOMMITTED"),
+        ("READ COMMITTED", "READ COMMITTED"),
+        ("REPEATABLE READ", "REPEATABLE READ"),
+        ("SERIALIZABLE", "SERIALIZABLE"),
+        ("repeatable_read", "REPEATABLE READ"),
+    ],
+)
+def test_url_isolation_level(run_trino, url_isolation_level, level):
+    engine = create_engine_with_one_connection(run_trino, url_isolation_level=url_isolation_level)
+    with engine.connect() as conn:
+        assert conn.default_isolation_level == level
+        assert_isolation_level(conn, level)
+
+
+@pytest.mark.parametrize("level", ISOLATION_LEVELS)
+def test_execution_options_isolation_level(run_trino, level):
+    engine = create_engine_with_one_connection(run_trino)
+    with engine.connect() as conn:
+        assert_isolation_level(conn.execution_options(isolation_level=level), level)
+    with engine.connect() as conn:
+        assert_isolation_level(conn, "AUTOCOMMIT")
+
+
+@pytest.mark.parametrize(
+    "engine_isolation_level, level",
+    [
+        ("SERIALIZABLE", "SERIALIZABLE"),
+        ("repeatable_read", "REPEATABLE READ"),
+    ],
+)
+def test_execution_options_isolation_level_resets_to_engine_isolation_level(run_trino, engine_isolation_level, level):
+    engine = create_engine_with_one_connection(run_trino, isolation_level=engine_isolation_level)
+    with engine.connect() as conn:
+        assert_isolation_level(conn.execution_options(isolation_level="AUTOCOMMIT"), "AUTOCOMMIT")
+    with engine.connect() as conn:
+        assert_isolation_level(conn, level)
+
+
+def test_create_engine_invalid_isolation_level(run_trino):
+    engine = create_engine_with_one_connection(run_trino, isolation_level="bogus")
+    with pytest.raises(sqla.exc.ArgumentError) as error:
+        engine.connect()
+    assert str(error.value) == INVALID_ISOLATION_LEVEL_MESSAGE
+
+
+def test_url_invalid_isolation_level(run_trino):
+    with pytest.raises(sqla.exc.ArgumentError) as error:
+        create_engine_with_one_connection(run_trino, url_isolation_level="bogus")
+    assert str(error.value) == INVALID_ISOLATION_LEVEL_MESSAGE
+
+
+def test_execution_options_invalid_isolation_level(run_trino):
+    engine = create_engine_with_one_connection(run_trino)
+    with engine.connect() as conn:
+        with pytest.raises(sqla.exc.ArgumentError) as error:
+            conn.execution_options(isolation_level="bogus")
+        assert str(error.value) == INVALID_ISOLATION_LEVEL_MESSAGE
+        assert_isolation_level(conn, "AUTOCOMMIT")
