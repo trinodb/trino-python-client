@@ -1392,6 +1392,30 @@ def test_stats_callback_cannot_mutate_query_stats():
     }
 
 
+@httprettified
+def test_heartbeat_head_follows_redirects():
+    # A gateway may answer with a redirect to the coordinator. The heartbeat only
+    # renews the server-side deadline if the HEAD follows it.
+    gateway_url = "http://gateway:8080/v1/statement/executing/q1/1"
+    coordinator_url = "http://coordinator:8080/v1/statement/executing/q1/1"
+    httpretty.register_uri(httpretty.HEAD, gateway_url, status=302, adding_headers={"Location": coordinator_url})
+    httpretty.register_uri(httpretty.HEAD, coordinator_url, status=200)
+    request = TrinoRequest(
+        host="gateway",
+        port=8080,
+        client_session=ClientSession(user="test"),
+        http_scheme="http",
+    )
+
+    response = request.head(gateway_url)
+
+    assert response.status_code == 200
+
+    head_requests = [request for request in httpretty.latest_requests() if request.method == "HEAD"]
+    requested_hosts = [request.headers.get("Host") for request in head_requests]
+    assert requested_hosts == ["gateway:8080", "coordinator:8080"]
+
+
 def test_delay_exponential_without_jitter():
     max_delay = 1200.0
     get_delay = _DelayExponential(base=5, jitter=False, max_delay=max_delay)

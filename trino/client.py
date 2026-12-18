@@ -720,11 +720,15 @@ class TrinoRequest:
         return self._delete(url, timeout=self._request_timeout, proxies=PROXIES)
 
     def head(self, url: str) -> Response:
+        # requests disables redirect-following for HEAD by default. Follow them so a
+        # heartbeat behind a redirecting gateway still reaches the coordinator (like
+        # the Java client where OkHttp follows redirects).
         return self._head(
             url,
             headers=self.http_headers,
             timeout=self._request_timeout,
             proxies=PROXIES,
+            allow_redirects=True,
         )
 
     @staticmethod
