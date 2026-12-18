@@ -5,6 +5,7 @@ from typing import List
 from typing import Optional
 from typing import Tuple
 from typing import Union
+from urllib.parse import quote
 from urllib.parse import quote_plus
 from urllib.parse import urlparse
 
@@ -35,6 +36,15 @@ def _assert_valid_host(host: str) -> None:
             f"host must be a hostname only, without a scheme, port, path, or credentials. Got {host!r}. "
             "For example, use 'example.com' instead of 'https://example.com' and pass the port via the "
             "'port' argument."
+        )
+
+
+def _assert_no_slash(name: str, value: str) -> None:
+    # SQLAlchemy 2.1 decodes %2F in the URL before the dialect splits catalog and schema on '/'
+    if "/" in value:
+        raise exc.ArgumentError(
+            f"{name} must not contain '/'. Got {value!r}. Pass it in connect_args instead, "
+            f"e.g. create_engine(url, connect_args={{'{name}': {value!r}}})."
         )
 
 
@@ -91,12 +101,14 @@ def _url(
     trino_url += f":{port}/"
 
     if catalog is not None:
-        trino_url += f"{quote_plus(catalog)}"
+        _assert_no_slash("catalog", catalog)
+        trino_url += quote(catalog, safe="")
 
     if schema is not None:
         if catalog is None:
             raise exc.ArgumentError("catalog must be specified when specifying a default schema.")
-        trino_url += f"/{quote_plus(schema)}"
+        _assert_no_slash("schema", schema)
+        trino_url += "/" + quote(schema, safe="")
 
     assert source
     trino_url += f"?source={quote_plus(source)}"
