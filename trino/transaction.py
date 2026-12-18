@@ -51,8 +51,13 @@ class IsolationLevel(Enum):
 
 
 class Transaction:
-    def __init__(self, request: trino.client.TrinoRequest) -> None:
+    def __init__(
+        self,
+        request: trino.client.TrinoRequest,
+        isolation_level: IsolationLevel = IsolationLevel.AUTOCOMMIT,
+    ) -> None:
         self._request = request
+        self._isolation_level = isolation_level
         self._id = NO_TRANSACTION
 
     @property
@@ -64,7 +69,11 @@ class Transaction:
         return self._request
 
     def begin(self) -> None:
-        response = self._request.post(START_TRANSACTION)
+        sql = START_TRANSACTION
+        # AUTOCOMMIT leaves the isolation level to the server default
+        if self._isolation_level != IsolationLevel.AUTOCOMMIT:
+            sql += " ISOLATION LEVEL " + self._isolation_level.name.replace("_", " ")
+        response = self._request.post(sql)
         if not response.ok:
             raise trino.exceptions.DatabaseError(
                 "failed to start transaction: {}".format(response.status_code)

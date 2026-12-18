@@ -1491,6 +1491,74 @@ def test_transaction_autocommit(trino_connection_in_autocommit):
 
 
 @pytest.mark.parametrize(
+    ("isolation_level", "expected"),
+    [
+        (IsolationLevel.READ_UNCOMMITTED, "READ UNCOMMITTED"),
+        (IsolationLevel.READ_COMMITTED, "READ COMMITTED"),
+        (IsolationLevel.REPEATABLE_READ, "REPEATABLE READ"),
+        (IsolationLevel.SERIALIZABLE, "SERIALIZABLE"),
+    ],
+)
+def test_transaction_isolation_level(run_trino, isolation_level, expected):
+    host, port = run_trino
+    connection = trino.dbapi.Connection(
+        host=host,
+        port=port,
+        user="test",
+        source="test",
+        max_attempts=1,
+        isolation_level=isolation_level,
+    )
+    cur = connection.cursor()
+    cur.execute(
+        "SELECT isolation_level FROM system.runtime.transactions "
+        f"WHERE transaction_id = '{connection.transaction.id}'"
+    )
+    assert cur.fetchall() == [[expected]]
+    connection.rollback()
+
+
+@pytest.mark.skipif(trino_version() == 351, reason="Dynamic catalogs not supported")
+def test_transaction_isolation_level_not_supported_by_connector(run_trino):
+    host, port = run_trino
+    catalog_name = "test_isolation_hive"
+
+    admin_connection = trino.dbapi.connect(host=host, port=port, user="test")
+    cur = admin_connection.cursor()
+    cur.execute(
+        f"CREATE CATALOG {catalog_name} USING hive "
+        f"WITH (\"hive.metastore\" = 'file', "
+        f"\"hive.metastore.catalog.dir\" = 'file:///tmp/hive-test-isolation', "
+        f"\"fs.native-local.enabled\" = 'true')"
+    )
+    cur.fetchall()
+    try:
+        connection = trino.dbapi.Connection(
+            host=host,
+            port=port,
+            user="test",
+            source="test",
+            max_attempts=1,
+            isolation_level=IsolationLevel.REPEATABLE_READ,
+        )
+        cur = connection.cursor()
+        with pytest.raises(TrinoUserError) as error:
+            cur.execute(f"SHOW SCHEMAS FROM {catalog_name}")
+            cur.fetchall()
+        assert error.value.error_name == "UNSUPPORTED_ISOLATION_LEVEL"
+        assert error.value.message == (
+            "Connector supported isolation level READ UNCOMMITTED "
+            "does not meet requested isolation level REPEATABLE READ"
+        )
+        connection.rollback()
+    finally:
+        cur = admin_connection.cursor()
+        cur.execute(f"DROP CATALOG IF EXISTS {catalog_name}")
+        cur.fetchall()
+        admin_connection.close()
+
+
+@pytest.mark.parametrize(
     "legacy_prepared_statements",
     [
         True,

@@ -163,6 +163,22 @@ engine = create_engine(URL(
 ))
 ```
 
+The engine runs in `AUTOCOMMIT` mode by default. To use [transactions](#transactions), set `isolation_level` to a
+value other than `AUTOCOMMIT` in `create_engine`, in `execution_options` or in the connection string.
+
+```python
+from sqlalchemy import create_engine
+
+engine = create_engine('trino://user@localhost:8080/system', isolation_level="READ UNCOMMITTED")
+
+# or in connection string
+engine = create_engine('trino://user@localhost:8080/system?isolation_level=READ+UNCOMMITTED')
+
+# or for a single connection
+with engine.connect() as connection:
+    connection = connection.execution_options(isolation_level="READ UNCOMMITTED")
+```
+
 ## Authentication mechanisms
 
 ### Basic authentication
@@ -553,7 +569,7 @@ from trino.dbapi import connect
 from trino.transaction import IsolationLevel
 
 with connect(
-        isolation_level=IsolationLevel.REPEATABLE_READ,
+        isolation_level=IsolationLevel.READ_UNCOMMITTED,
         ...
 ) as conn:
     cur = conn.cursor()
@@ -562,6 +578,9 @@ with connect(
     cur.execute('INSERT INTO sometable VALUES (4, 5, 6)')
     cur.fetchall()
 ```
+
+Trino runs the transaction at the given isolation level. A connector rejects
+a level higher than the one it supports.
 
 The transaction is created when the first SQL statement is executed.
 `trino.dbapi.Connection.commit()` will be automatically called when the code
