@@ -783,6 +783,12 @@ PARAMETRIC_INTERVAL_MIN_TRINO_VERSION = 484
 
 
 def test_interval_day_to_second(trino_connection):
+    # Starting from version 484, Trino has parametric intervals and returns "INTERVAL DAY(1)"
+    # as the type of "INTERVAL '1' DAY" for clients with PARAMETRIC_INTERVAL capability.
+    # Older servers, with no parametric intervals, return "INTERVAL DAY TO SECOND".
+    interval_type = trino_connection.cursor().describe("SELECT INTERVAL '1' DAY")[0].type
+    server_has_parametric_intervals = interval_type.lower() == "interval day(1)"
+
     test = (
         SqlTest(trino_connection)
         .add_field(
@@ -809,25 +815,23 @@ def test_interval_day_to_second(trino_connection):
         .add_field(
             sql="INTERVAL '32.123' SECOND",
             python=timedelta(seconds=32, microseconds=123000))
-        # max supported timedelta in Python
     )
-    if trino_version() >= PARAMETRIC_INTERVAL_MIN_TRINO_VERSION:
-        # Trino 484 stores day/time intervals up to a picosecond in a long value, older versions up to a millisecond,
-        # so the range of values and rounding behavior differs between 484 and older versions.
+    if server_has_parametric_intervals:
+        # Parametric intervals are stored up to a picosecond in a long value, older Trinos store up to a millisecond,
+        # so the range of values and rounding behavior differ between Trino with and without parametric intervals.
         (
             test
-            # newer Trino rounds microseconds to the nearest millisecond during interval serialization
             .add_field(
                 sql="INTERVAL '1 11:11:11.116555' DAY TO SECOND",
-                python=timedelta(days=1, seconds=40271, microseconds=117000))
+                python=timedelta(days=1, seconds=40271, microseconds=116555))
             # max supported INTERVAL in Trino
             .add_field(
                 sql="INTERVAL '106751991 04:00:54.775807' DAY TO SECOND",
-                python=timedelta(days=106751991, hours=4, seconds=54, microseconds=776000))
+                python=timedelta(days=106751991, hours=4, seconds=54, microseconds=775807))
             # min supported INTERVAL in Trino
             .add_field(
                 sql="INTERVAL '-106751991 04:00:54.775808' DAY TO SECOND",
-                python=-timedelta(days=106751991, hours=4, seconds=54, microseconds=776000))
+                python=-timedelta(days=106751991, hours=4, seconds=54, microseconds=775808))
         )
     else:
         (
@@ -849,6 +853,8 @@ def test_interval_day_to_second(trino_connection):
 
     SqlExpectFailureTest(trino_connection).execute("INTERVAL '1000000000' DAY")
     SqlExpectFailureTest(trino_connection).execute("INTERVAL '-999999999 00:00:00.001' DAY TO SECOND")
+    if server_has_parametric_intervals:
+        SqlExpectFailureTest(trino_connection).execute("INTERVAL '106751991 04:00:54.775808' DAY TO SECOND")
 
 
 def test_array(trino_connection):
