@@ -1473,8 +1473,6 @@ def test_transaction_multiple(trino_connection_with_transaction):
     assert len(rows2) == 1000
 
 
-@pytest.mark.skipif(trino_version() == 351, reason="Autocommit behaves "
-                                                   "differently in older Trino versions")
 def test_transaction_autocommit(trino_connection_in_autocommit):
     with trino_connection_in_autocommit as connection:
         connection.start_transaction()
@@ -1599,7 +1597,6 @@ def retrieve_client_tags_from_query(run_trino, client_tags):
     return query_client_tags
 
 
-@pytest.mark.skipif(trino_version() == 351, reason="current_catalog not supported in older Trino versions")
 def test_use_catalog_schema(trino_connection):
     cur = trino_connection.cursor()
     cur.execute('SELECT current_catalog, current_schema')
@@ -1622,7 +1619,6 @@ def test_use_catalog_schema(trino_connection):
     assert result[0][1] == 'sf1'
 
 
-@pytest.mark.skipif(trino_version() == 351, reason="current_catalog not supported in older Trino versions")
 def test_use_schema(run_trino):
     host, port = run_trino
 
@@ -1663,11 +1659,7 @@ def test_set_role(run_trino):
 
     cur.execute("SET ROLE ALL")
     cur.fetchall()
-    if trino_version() == 351:
-        assert_role_headers(cur, "tpch=ALL")
-    else:
-        # Newer Trino versions return the system role
-        assert_role_headers(cur, "system=ALL")
+    assert_role_headers(cur, "system=ALL")
 
 
 def test_set_role_in_connection(run_trino):

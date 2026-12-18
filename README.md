@@ -82,7 +82,7 @@ raised by the callback propagates to the caller of `execute()`/`fetch()`.
 
 **Prerequisite**
 
-- Trino server >= 351
+- Trino server
 
 **Compatibility**
 
