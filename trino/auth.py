@@ -530,16 +530,29 @@ class _OAuth2TokenBearer(AuthBase):
             with response.connection.send(Request(
                     method='GET', url=token_server).prepare(), **kwargs) as response:
                 if response.status_code == 200:
-                    token_response = json.loads(response.text)
+                    try:
+                        token_response = json.loads(response.text)
+                    except json.JSONDecodeError as e:
+                        raise exceptions.TrinoAuthError(
+                            f"Error while getting the token response: invalid JSON body: {response.text}"
+                        ) from e
+                    if not isinstance(token_response, dict):
+                        raise exceptions.TrinoAuthError(
+                            f"Error while getting the token response: invalid JSON body: {response.text}"
+                        )
                     token = token_response.get('token')
-                    if token:
+                    if isinstance(token, str) and token:
                         return token
                     error = token_response.get('error')
                     if error:
                         raise exceptions.TrinoAuthError(f"Error while getting the token: {error}")
-                    else:
-                        token_server = token_response.get('nextUri')
-                        logger.debug(f"nextURi auth token server: {token_server}")
+                    next_uri = token_response.get('nextUri')
+                    if not isinstance(next_uri, str) or not next_uri:
+                        raise exceptions.TrinoAuthError(
+                            f"Error while getting the token response: missing nextUri in body: {response.text}"
+                        )
+                    token_server = next_uri
+                    logger.debug(f"nextURi auth token server: {token_server}")
                 else:
                     raise exceptions.TrinoAuthError(
                         f"Error while getting the token response "
