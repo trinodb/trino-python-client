@@ -708,6 +708,55 @@ def test_oauth2_authentication_fail_token_server(http_status, sample_post_respon
     assert len(_get_token_requests(challenge_id)) == 1
 
 
+@pytest.mark.parametrize("body,expected_error", [
+    ("", "Error while getting the token response: invalid JSON body: "),
+    ("<html>login</html>", "Error while getting the token response: invalid JSON body: <html>login</html>"),
+    ("[]", "Error while getting the token response: invalid JSON body: []"),
+    ("{}", "Error while getting the token response: missing nextUri in body: {}"),
+    ('{"nextUri": null}', 'Error while getting the token response: missing nextUri in body: {"nextUri": null}'),
+    ('{"nextUri": ""}', 'Error while getting the token response: missing nextUri in body: {"nextUri": ""}'),
+])
+@httprettified
+def test_oauth2_authentication_invalid_token_response(body, expected_error, sample_post_response_data):
+    token = str(uuid.uuid4())
+    challenge_id = str(uuid.uuid4())
+
+    redirect_server = f"{REDIRECT_RESOURCE}/{challenge_id}"
+    token_server = f"{TOKEN_RESOURCE}/{challenge_id}"
+
+    post_statement_callback = PostStatementCallback(redirect_server, token_server, [token], sample_post_response_data)
+
+    httpretty.register_uri(
+        method=httpretty.POST,
+        uri=f"{SERVER_ADDRESS}{constants.URL_STATEMENT_PATH}",
+        body=post_statement_callback)
+
+    httpretty.register_uri(
+        method=httpretty.GET,
+        uri=token_server,
+        status=200,
+        body=body)
+
+    redirect_handler = RedirectHandler()
+
+    request = TrinoRequest(
+        host="coordinator",
+        port=constants.DEFAULT_TLS_PORT,
+        client_session=ClientSession(
+            user="test",
+        ),
+        http_scheme=constants.HTTPS,
+        auth=trino.auth.OAuth2Authentication(redirect_auth_url_handler=redirect_handler))
+
+    with pytest.raises(trino.exceptions.TrinoAuthError) as exp:
+        request.post("select 1")
+
+    assert redirect_handler.redirect_server == redirect_server
+    assert str(exp.value) == expected_error
+    assert len(_post_statement_requests()) == 1
+    assert len(_get_token_requests(challenge_id)) == 1
+
+
 @httprettified
 def test_multithreaded_oauth2_authentication_flow(sample_post_response_data):
     redirect_handler = RedirectHandler()
