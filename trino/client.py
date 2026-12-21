@@ -739,20 +739,22 @@ class TrinoRequest:
 
     @staticmethod
     def raise_response_error(http_response: Response) -> None:
-        if http_response.status_code == 502:
-            raise exceptions.Http502Error("error 502: bad gateway")
+        status_code = http_response.status_code
+        if status_code == 502:
+            raise exceptions.Http502Error("error 502: bad gateway", status_code=status_code)
 
-        if http_response.status_code == 503:
-            raise exceptions.Http503Error("error 503: service unavailable")
+        if status_code == 503:
+            raise exceptions.Http503Error("error 503: service unavailable", status_code=status_code)
 
-        if http_response.status_code == 504:
-            raise exceptions.Http504Error("error 504: gateway timeout")
+        if status_code == 504:
+            raise exceptions.Http504Error("error 504: gateway timeout", status_code=status_code)
 
         raise exceptions.HttpError(
             "error {}{}".format(
-                http_response.status_code,
+                status_code,
                 ": {}".format(http_response.content) if http_response.content else "",
-            )
+            ),
+            status_code=status_code,
         )
 
     def process(self, http_response: Response) -> TrinoStatus:

@@ -851,16 +851,17 @@ def test_trino_fetch_error(mock_requests, sample_get_error_response_data):
 
 
 @pytest.mark.parametrize(
-    "error_code, error_type, error_message",
+    "status_code, content, error_type, error_message",
     [
-        (503, trino.exceptions.Http503Error, "service unavailable"),
-        (504, trino.exceptions.Http504Error, "gateway timeout"),
-        (404, trino.exceptions.HttpError, "error 404"),
+        (403, b"forbidden", trino.exceptions.HttpError, "error 403: b'forbidden'"),
+        (404, b"", trino.exceptions.HttpError, "error 404"),
+        (429, b"", trino.exceptions.HttpError, "error 429"),
+        (502, b"", trino.exceptions.Http502Error, "error 502: bad gateway"),
+        (503, b"", trino.exceptions.Http503Error, "error 503: service unavailable"),
+        (504, b"", trino.exceptions.Http504Error, "error 504: gateway timeout"),
     ],
 )
-def test_trino_connection_error(monkeypatch, error_code, error_type, error_message):
-    monkeypatch.setattr(TrinoRequest.http.Response, "json", lambda x: {})
-
+def test_trino_connection_error(status_code, content, error_type, error_message):
     req = TrinoRequest(
         host="coordinator",
         port=8080,
@@ -875,10 +876,42 @@ def test_trino_connection_error(monkeypatch, error_code, error_type, error_messa
     )
 
     http_resp = TrinoRequest.http.Response()
-    http_resp.status_code = error_code
-    with pytest.raises(error_type) as error:
+    http_resp.status_code = status_code
+    http_resp._content = content
+    with pytest.raises(trino.exceptions.HttpError) as error:
         req.process(http_resp)
-    assert error_message in str(error)
+    assert error.type is error_type
+    assert str(error.value) == error_message
+    assert error.value.args == (error_message,)
+    assert isinstance(error.value.status_code, int)
+    assert error.value.status_code == status_code
+
+
+@pytest.mark.parametrize("args", [(), ("custom error",), ("custom error", 403)])
+def test_http_error_without_status_code(args):
+    error = trino.exceptions.HttpError(*args)
+    assert error.args == args
+    assert error.status_code is None
+
+
+def test_http_error_preserves_subclass_status_code():
+    class RateLimitError(trino.exceptions.HttpError):
+        status_code = 429
+
+    assert RateLimitError().status_code == 429
+
+
+def test_http_error_does_not_assign_unspecified_status_code():
+    class ForbiddenError(trino.exceptions.HttpError):
+        @property
+        def status_code(self):
+            return 403
+
+        @status_code.setter
+        def status_code(self, value):
+            pytest.fail("The constructor must not overwrite the subclass status code")
+
+    assert ForbiddenError().status_code == 403
 
 
 def test_trino_process_empty_200_response_error():
@@ -1226,6 +1259,28 @@ def test_429_error_retry_with_unsupported_retry_after(monkeypatch, recorded_slee
     assert response.status_code == 429
     assert post_retry.retry_count == 3
     assert recorded_sleeps == [2, 4]
+
+
+@pytest.mark.usefixtures("recorded_sleeps")
+def test_http_error_uses_last_response_status_after_retry(monkeypatch):
+    status_codes = iter([429, 403])
+
+    def mock_post(*args, **kwargs):
+        response = TrinoRequest.http.Response()
+        response.status_code = next(status_codes)
+        return response
+
+    monkeypatch.setattr(TrinoRequest.http.Session, "post", mock_post)
+    request = TrinoRequest(
+        host="coordinator",
+        port=8080,
+        client_session=ClientSession(user="test"),
+        max_attempts=2,
+    )
+
+    with pytest.raises(trino.exceptions.HttpError) as error:
+        TrinoQuery(request, query="SELECT 1").execute()
+    assert error.value.status_code == 403
 
 
 @pytest.mark.usefixtures("recorded_sleeps")
