@@ -9,6 +9,9 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+from datetime import datetime
+from datetime import timedelta
+from datetime import timezone
 from decimal import Decimal
 
 import pytest
@@ -125,3 +128,18 @@ class TestNumberCornerCases:
     def test_very_small_magnitude_exponent(self, mapper):
         value = "-1.23456789012345678901234567890123456789012345678901E-16333"
         assert mapper.map(value) == Decimal(value)
+
+
+class TestTimestampOverflow:
+    @pytest.mark.parametrize("raw_type,suffix,expected", [
+        ("timestamp", "", datetime.max),
+        ("timestamp with time zone", " UTC", datetime.max.replace(tzinfo=timezone.utc)),
+        ("timestamp with time zone", " +05:30",
+         datetime.max.replace(tzinfo=timezone(timedelta(hours=5, minutes=30)))),
+    ])
+    def test_rounding_past_datetime_max_returns_datetime_max(self, raw_type, suffix, expected):
+        column = _column(raw_type, [{"kind": "LONG", "value": 9}])
+        mapper = RowMapperFactory()._create_value_mapper(column)
+        result = mapper.map("9999-12-31 23:59:59.999999999" + suffix)
+        assert result == expected
+        assert result.utcoffset() == expected.utcoffset()

@@ -89,7 +89,11 @@ class Timestamp(TemporalType[datetime]):
         return self._whole_python_temporal_value
 
     def add_time_delta(self, time_delta: timedelta) -> datetime:
-        return self._whole_python_temporal_value + time_delta
+        try:
+            return self._whole_python_temporal_value + time_delta
+        except OverflowError:
+            # rounding up went past year 9999, which datetime cannot represent
+            return datetime.max.replace(tzinfo=self._whole_python_temporal_value.tzinfo)
 
 
 class TimestampWithTimeZone(Timestamp, TemporalType[datetime]):
