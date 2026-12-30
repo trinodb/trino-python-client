@@ -34,6 +34,17 @@ def trino_connection(request, run_trino):
     )
 
 
+@pytest.fixture(scope="session")
+def server_has_parametric_intervals(run_trino) -> bool:
+    # Starting from version 484, Trino has parametric intervals and returns "INTERVAL DAY(1)"
+    # as the type of "INTERVAL '1' DAY" for clients with PARAMETRIC_INTERVAL capability.
+    # Older servers, with no parametric intervals, return "INTERVAL DAY TO SECOND".
+    host, port = run_trino
+    with trino.dbapi.Connection(host=host, port=port, user="test", source="test", max_attempts=1) as connection:
+        interval_type = connection.cursor().describe("SELECT INTERVAL '1' DAY")[0].type
+    return interval_type.lower() == "interval day(1)"
+
+
 def test_boolean(trino_connection):
     SqlTest(trino_connection) \
         .add_field(sql="CAST(null AS BOOLEAN)", python=None) \
@@ -779,10 +790,7 @@ def test_interval_year_to_month(trino_connection):
     ).execute()
 
 
-PARAMETRIC_INTERVAL_MIN_TRINO_VERSION = 484
-
-
-def test_interval_day_to_second(trino_connection):
+def test_interval_day_to_second(trino_connection, server_has_parametric_intervals):
     test = (
         SqlTest(trino_connection)
         .add_field(
@@ -809,25 +817,23 @@ def test_interval_day_to_second(trino_connection):
         .add_field(
             sql="INTERVAL '32.123' SECOND",
             python=timedelta(seconds=32, microseconds=123000))
-        # max supported timedelta in Python
     )
-    if trino_version() >= PARAMETRIC_INTERVAL_MIN_TRINO_VERSION:
-        # Trino 484 stores day/time intervals up to a picosecond in a long value, older versions up to a millisecond,
-        # so the range of values and rounding behavior differs between 484 and older versions.
+    if server_has_parametric_intervals:
+        # Trino 484 stores a day/time interval as a long count of microseconds, while older versions store a long
+        # count of milliseconds, so the range of values and rounding precision differ between Trino versions.
         (
             test
-            # newer Trino rounds microseconds to the nearest millisecond during interval serialization
             .add_field(
                 sql="INTERVAL '1 11:11:11.116555' DAY TO SECOND",
-                python=timedelta(days=1, seconds=40271, microseconds=117000))
+                python=timedelta(days=1, seconds=40271, microseconds=116555))
             # max supported INTERVAL in Trino
             .add_field(
                 sql="INTERVAL '106751991 04:00:54.775807' DAY TO SECOND",
-                python=timedelta(days=106751991, hours=4, seconds=54, microseconds=776000))
+                python=timedelta(days=106751991, hours=4, seconds=54, microseconds=775807))
             # min supported INTERVAL in Trino
             .add_field(
                 sql="INTERVAL '-106751991 04:00:54.775808' DAY TO SECOND",
-                python=-timedelta(days=106751991, hours=4, seconds=54, microseconds=776000))
+                python=-timedelta(days=106751991, hours=4, seconds=54, microseconds=775808))
         )
     else:
         (
@@ -849,6 +855,39 @@ def test_interval_day_to_second(trino_connection):
 
     SqlExpectFailureTest(trino_connection).execute("INTERVAL '1000000000' DAY")
     SqlExpectFailureTest(trino_connection).execute("INTERVAL '-999999999 00:00:00.001' DAY TO SECOND")
+    if server_has_parametric_intervals:
+        SqlExpectFailureTest(trino_connection).execute("INTERVAL '106751991 04:00:54.775808' DAY TO SECOND")
+
+
+def test_interval_day_to_second_precision_above_microseconds(trino_connection, server_has_parametric_intervals):
+    if not server_has_parametric_intervals:
+        pytest.skip("Trino without parametric intervals does not support precision above milliseconds")
+
+    # Fractional seconds beyond microseconds are rounded, with ties going towards positive infinity (as in Trino)
+    (
+        SqlTest(trino_connection)
+        .add_field(
+            sql="CAST(INTERVAL '0 00:00:00.123456789' DAY TO SECOND AS INTERVAL DAY TO SECOND(9))",
+            python=timedelta(microseconds=123457))
+        .add_field(
+            sql="CAST(INTERVAL '0 00:00:00.0000005' DAY TO SECOND AS INTERVAL DAY TO SECOND(7))",
+            python=timedelta(microseconds=1))
+        .add_field(
+            sql="CAST(INTERVAL '0 00:00:00.0000015' DAY TO SECOND AS INTERVAL DAY TO SECOND(7))",
+            python=timedelta(microseconds=2))
+        .add_field(
+            sql="CAST(INTERVAL '-0 00:00:00.0000005' DAY TO SECOND AS INTERVAL DAY TO SECOND(7))",
+            python=timedelta(0))
+        .add_field(
+            sql="CAST(INTERVAL '-0 00:00:00.0000015' DAY TO SECOND AS INTERVAL DAY TO SECOND(7))",
+            python=timedelta(microseconds=-1))
+        .execute()
+    )
+
+    # The precision of the type is reported in cursor.description
+    cur = trino_connection.cursor()
+    cur.execute("SELECT CAST(NULL AS INTERVAL DAY TO SECOND(9))")
+    assert re.fullmatch(r"interval day\(\d+\) to second\(9\)", cur.description[0].type_code.lower())
 
 
 def test_array(trino_connection):
