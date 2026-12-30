@@ -114,6 +114,10 @@ __all__ = [
 ]
 
 logger = trino.logging.get_logger(__name__)
+
+# requests takes one timeout or a (connect, read) pair. Either part may be None.
+RequestTimeout = Union[float, Tuple[Optional[float], Optional[float]], None]
+
 executor = ThreadPoolExecutor(max_workers=4)
 
 
@@ -497,7 +501,7 @@ class TrinoRequest:
         http_scheme: Optional[str] = None,
         auth: Optional[Authentication] = constants.DEFAULT_AUTH,
         max_attempts: int = MAX_ATTEMPTS,
-        request_timeout: Union[float, Tuple[float, float]] = constants.DEFAULT_REQUEST_TIMEOUT,
+        request_timeout: RequestTimeout = constants.DEFAULT_REQUEST_TIMEOUT,
         handle_retry=_RetryWithExponentialBackoff(),
         verify: bool = True,
     ) -> None:
@@ -971,11 +975,7 @@ class _Heartbeat:
             self._disable()
 
     @classmethod
-    def _head_timeout_for(
-        cls,
-        request_timeout: Union[float, Tuple[Optional[float], Optional[float]], None],
-    ) -> Tuple[float, float]:
-        # requests takes one timeout or a (connect, read) pair. Either part may be None.
+    def _head_timeout_for(cls, request_timeout: RequestTimeout) -> Tuple[float, float]:
         if isinstance(request_timeout, tuple):
             connect_timeout, read_timeout = request_timeout
         else:
