@@ -26,8 +26,7 @@ with open(os.path.join(here, "trino", "_version.py"), "r", "utf-8") as f:
 with open(os.path.join(here, "README.md"), "r", "utf-8") as f:
     readme = f.read()
 
-# requests_kerberos depends on gssapi and krb5, which don't build on PyPy
-kerberos_require = ["requests_kerberos ; platform_python_implementation != 'PyPy'"]
+kerberos_require = ["requests_kerberos"]
 gssapi_require = [""
                   "requests_gssapi",
                   # PyPy compatibility issue https://github.com/jborean93/pykrb5/issues/49
@@ -38,7 +37,9 @@ external_authentication_token_cache_require = ["keyring"]
 # We don't add localstorage_require to all_require as users must explicitly opt in to use keyring.
 all_require = kerberos_require + sqlalchemy_require
 
-tests_require = all_require + [
+tests_require = sqlalchemy_require + [
+    # requests_kerberos depends on gssapi and krb5 which don't build on PyPy
+    "requests_kerberos ; platform_python_implementation != 'PyPy'",
     # httpretty >= 1.1 duplicates requests in `httpretty.latest_requests`
     # https://github.com/gabrielfalcao/HTTPretty/issues/425
     "httpretty < 1.1",
