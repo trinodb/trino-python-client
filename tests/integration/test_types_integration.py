@@ -255,12 +255,6 @@ def test_time(trino_connection):
             sql="TIME '00:00:00.00000049'",
             python=time(0, 0, 0, 0))
         .add_field(
-            sql="TIME '00:00:00.0000005'",
-            python=time(0, 0, 0, 0))
-        .add_field(
-            sql="TIME '00:00:00.00000050'",
-            python=time(0, 0, 0, 0))
-        .add_field(
             sql="TIME '23:59:59.9999994'",
             python=time(23, 59, 59, 999999))
         .add_field(
@@ -271,6 +265,12 @@ def test_time(trino_connection):
             sql="TIME '12:34:56.123456789'",
             python=time(12, 34, 56, 123457))
         # round up, min value
+        .add_field(
+            sql="TIME '00:00:00.0000005'",
+            python=time(0, 0, 0, 1))
+        .add_field(
+            sql="TIME '00:00:00.00000050'",
+            python=time(0, 0, 0, 1))
         .add_field(
             sql="TIME '00:00:00.000000500001'",
             python=time(0, 0, 0, 1))
@@ -388,9 +388,6 @@ def test_time_with_timezone(trino_connection, tz_str: str):
             sql=f"TIME '00:00:00.00000049 {tz_str}'",
             python=time(0, 0, 0, 0, tzinfo=tz))
         .add_field(
-            sql=f"TIME '00:00:00.0000005 {tz_str}'",
-            python=time(0, 0, 0, 0, tzinfo=tz))
-        .add_field(
             sql=f"TIME '23:59:59.9999994 {tz_str}'",
             python=time(23, 59, 59, 999999, tzinfo=tz))
         .add_field(
@@ -401,6 +398,9 @@ def test_time_with_timezone(trino_connection, tz_str: str):
             sql=f"TIME '12:34:56.123456789 {tz_str}'",
             python=time(12, 34, 56, 123457, tzinfo=tz))
         # round up, min value
+        .add_field(
+            sql=f"TIME '00:00:00.0000005 {tz_str}'",
+            python=time(0, 0, 0, 1, tzinfo=tz))
         .add_field(
             sql=f"TIME '00:00:00.000000500001 {tz_str}'",
             python=time(0, 0, 0, 1, tzinfo=tz))
@@ -508,12 +508,6 @@ def test_timestamp(trino_connection):
             sql="TIMESTAMP '2001-08-22 00:00:00.00000049'",
             python=datetime(2001, 8, 22, 0, 0, 0, 0))
         .add_field(
-            sql="TIMESTAMP '2001-08-22 00:00:00.0000005'",
-            python=datetime(2001, 8, 22, 0, 0, 0, 0))
-        .add_field(
-            sql="TIMESTAMP '2001-08-22 00:00:00.00000050'",
-            python=datetime(2001, 8, 22, 0, 0, 0, 0))
-        .add_field(
             sql="TIMESTAMP '2001-08-22 23:59:59.9999994'",
             python=datetime(2001, 8, 22, 23, 59, 59, 999999))
         .add_field(
@@ -524,6 +518,12 @@ def test_timestamp(trino_connection):
             sql="TIMESTAMP '2001-08-22 12:34:56.123456789'",
             python=datetime(2001, 8, 22, 12, 34, 56, 123457))
         # round up, min value
+        .add_field(
+            sql="TIMESTAMP '2001-08-22 00:00:00.0000005'",
+            python=datetime(2001, 8, 22, 0, 0, 0, 1))
+        .add_field(
+            sql="TIMESTAMP '2001-08-22 00:00:00.00000050'",
+            python=datetime(2001, 8, 22, 0, 0, 0, 1))
         .add_field(
             sql="TIMESTAMP '2001-08-22 00:00:00.000000500001'",
             python=datetime(2001, 8, 22, 0, 0, 0, 1))
@@ -658,12 +658,6 @@ def test_timestamp_with_timezone(trino_connection, tz_str):
             sql=f"TIMESTAMP '2001-08-22 00:00:00.00000049 {tz_str}'",
             python=datetime(2001, 8, 22, 0, 0, 0, 0, tzinfo=tz))
         .add_field(
-            sql=f"TIMESTAMP '2001-08-22 00:00:00.0000005 {tz_str}'",
-            python=datetime(2001, 8, 22, 0, 0, 0, 0, tzinfo=tz))
-        .add_field(
-            sql=f"TIMESTAMP '2001-08-22 00:00:00.00000050 {tz_str}'",
-            python=datetime(2001, 8, 22, 0, 0, 0, 0, tzinfo=tz))
-        .add_field(
             sql=f"TIMESTAMP '2001-08-22 23:59:59.9999994 {tz_str}'",
             python=datetime(2001, 8, 22, 23, 59, 59, 999999, tzinfo=tz))
         .add_field(
@@ -674,6 +668,12 @@ def test_timestamp_with_timezone(trino_connection, tz_str):
             sql=f"TIMESTAMP '2001-08-22 12:34:56.123456789 {tz_str}'",
             python=datetime(2001, 8, 22, 12, 34, 56, 123457, tzinfo=tz))
         # round up, min value
+        .add_field(
+            sql=f"TIMESTAMP '2001-08-22 00:00:00.0000005 {tz_str}'",
+            python=datetime(2001, 8, 22, 0, 0, 0, 1, tzinfo=tz))
+        .add_field(
+            sql=f"TIMESTAMP '2001-08-22 00:00:00.00000050 {tz_str}'",
+            python=datetime(2001, 8, 22, 0, 0, 0, 1, tzinfo=tz))
         .add_field(
             sql=f"TIMESTAMP '2001-08-22 00:00:00.000000500001 {tz_str}'",
             python=datetime(2001, 8, 22, 0, 0, 0, 1, tzinfo=tz))
