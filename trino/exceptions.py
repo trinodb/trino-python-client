@@ -149,7 +149,14 @@ class TrinoUserError(TrinoQueryError, ProgrammingError):
 
 # client module errors
 class HttpError(Exception):
-    pass
+    """HTTP error with the response status code, if available."""
+
+    status_code: Optional[int] = None
+
+    def __init__(self, *args: object, status_code: Optional[int] = None) -> None:
+        super().__init__(*args)
+        if status_code is not None:
+            self.status_code = status_code
 
 
 class Http502Error(HttpError):
