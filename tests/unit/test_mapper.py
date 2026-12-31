@@ -9,6 +9,10 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+from datetime import datetime
+from datetime import time
+from datetime import timedelta
+from datetime import timezone
 from decimal import Decimal
 
 import pytest
@@ -125,3 +129,32 @@ class TestNumberCornerCases:
     def test_very_small_magnitude_exponent(self, mapper):
         value = "-1.23456789012345678901234567890123456789012345678901E-16333"
         assert mapper.map(value) == Decimal(value)
+
+
+class TestTemporalRounding:
+    """Trino rounds half up when reducing the precision of temporal values."""
+
+    @pytest.mark.parametrize("fraction,microsecond", [
+        ("0000004999", 0),
+        ("0000005", 1),
+        ("00000050", 1),
+        ("0000015", 2),
+        ("0000024999", 2),
+        ("0000025", 3),
+        ("1234565", 123457),
+    ])
+    @pytest.mark.parametrize("raw_type,prefix,suffix,expected", [
+        ("time", "12:34:56", "", time(12, 34, 56)),
+        ("time with time zone", "12:34:56", "+05:30",
+         time(12, 34, 56, tzinfo=timezone(timedelta(hours=5, minutes=30)))),
+        ("timestamp", "2001-08-22 12:34:56", "", datetime(2001, 8, 22, 12, 34, 56)),
+        ("timestamp", "1969-12-31 23:59:59", "", datetime(1969, 12, 31, 23, 59, 59)),
+        ("timestamp with time zone", "2001-08-22 12:34:56", " UTC",
+         datetime(2001, 8, 22, 12, 34, 56, tzinfo=timezone.utc)),
+        ("timestamp with time zone", "1969-12-31 23:59:59", " UTC",
+         datetime(1969, 12, 31, 23, 59, 59, tzinfo=timezone.utc)),
+    ])
+    def test_rounds_half_up_to_microseconds(self, raw_type, prefix, suffix, expected, fraction, microsecond):
+        column = _column(raw_type, [{"kind": "LONG", "value": len(fraction)}])
+        mapper = RowMapperFactory()._create_value_mapper(column)
+        assert mapper.map(f"{prefix}.{fraction}{suffix}") == expected.replace(microsecond=microsecond)

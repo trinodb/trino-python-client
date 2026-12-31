@@ -5,6 +5,7 @@ from datetime import datetime
 from datetime import time
 from datetime import timedelta
 from decimal import Decimal
+from decimal import ROUND_HALF_UP
 from typing import Any
 from typing import cast
 from typing import Dict
@@ -46,7 +47,7 @@ class TemporalType(Generic[PythonTemporalType], metaclass=abc.ABCMeta):
         digits = abs(remaining_fractional_seconds.as_tuple().exponent)  # type: ignore
         if digits > precision:
             rounding_factor = POWERS_OF_TEN[precision]
-            rounded = remaining_fractional_seconds.quantize(Decimal(1 / rounding_factor))
+            rounded = remaining_fractional_seconds.quantize(Decimal(1 / rounding_factor), rounding=ROUND_HALF_UP)
             return self.new_instance(self._whole_python_temporal_value, rounded)
         return self
 
