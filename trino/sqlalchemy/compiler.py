@@ -136,11 +136,22 @@ class TrinoSQLCompiler(compiler.SQLCompiler):
         return self._render_json_extract_from_binary(binary, operator, **kw)
 
     def _render_json_extract_from_binary(self, binary, operator, **kw):
-        if binary.type._type_affinity is sqltypes.JSON:
-            return "JSON_EXTRACT(%s, %s)" % (
-                self.process(binary.left, **kw),
-                self.process(binary.right, **kw),
-            )
+        left = self.process(binary.left, **kw)
+        right = self.process(binary.right, **kw)
+        type_affinity = binary.type._type_affinity
+
+        if type_affinity is sqltypes.JSON:
+            return "JSON_EXTRACT(%s, %s)" % (left, right)
+
+        # as_string(), as_integer(), as_float(), as_numeric() and as_boolean()
+        scalar = "JSON_EXTRACT_SCALAR(%s, %s)" % (left, right)
+        if type_affinity is sqltypes.String:
+            return scalar
+        if isinstance(binary.type, sqltypes.Float):
+            # A JSON number is a double, and Float() alone would be rendered as REAL
+            return "CAST(%s AS DOUBLE)" % scalar
+        type_compiler = getattr(self.dialect, "type_compiler_instance", self.dialect.type_compiler)
+        return "CAST(%s AS %s)" % (scalar, type_compiler.process(binary.type))
 
     class GenericIgnoreNulls(GenericFunction):
         ignore_nulls = False

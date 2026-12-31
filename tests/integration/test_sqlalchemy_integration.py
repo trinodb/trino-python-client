@@ -482,7 +482,10 @@ def test_json_column_operations(trino_connection):
         100: {"z": 200},
         "b": 2,
         10: 20,
-        "foo-bar": {"z": 200}
+        "foo-bar": {"z": 200},
+        "name": "trino",
+        "pi": 3.14,
+        "flag": True
     }
 
     try:
@@ -527,6 +530,23 @@ def test_json_column_operations(trino_connection):
         conn.execute(query)
         result = conn.execute(query)
         assert result.fetchall()[0][0] == {'z': 200}
+
+        # Typed accessors
+        json_column = table_with_json.c.json_column
+        query = sqla.select(
+            json_column["name"].as_string(),
+            json_column["a", "c"].as_string(),
+            json_column["b"].as_integer(),
+            json_column["pi"].as_float(),
+            json_column["pi"].as_numeric(10, 2),
+            json_column["flag"].as_boolean(),
+        )
+        result = conn.execute(query)
+        assert result.fetchall()[0] == ("trino", "1", 2, 3.14, Decimal("3.14"), True)
+
+        query = sqla.select(sqla.func.count()).select_from(table_with_json).where(json_column["b"].as_integer() == 2)
+        result = conn.execute(query)
+        assert result.fetchall()[0][0] == 1
 
     finally:
         metadata.drop_all(engine)
