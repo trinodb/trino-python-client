@@ -26,9 +26,11 @@ from sqlalchemy.exc import SAWarning
 from sqlalchemy.schema import CreateTable
 from sqlalchemy.sql import column
 from sqlalchemy.sql import table
+from sqlalchemy.sql.sqltypes import JSON as GenericJSON
 from sqlalchemy.sql.sqltypes import VARBINARY as GenericVARBINARY
 
 from tests.unit.conftest import sqlalchemy_version
+from trino.sqlalchemy.datatype import JSON
 from trino.sqlalchemy.datatype import VARBINARY
 from trino.sqlalchemy.dialect import TrinoDialect
 
@@ -266,3 +268,38 @@ def test_varbinary_create_table():
     statement = CreateTable(table_with_binary)
     query = statement.compile(dialect=TrinoDialect())
     assert 'data VARBINARY' in str(query)
+
+
+@pytest.mark.skipif(
+    sqlalchemy_version() < "1.4",
+    reason="columns argument to select() must be a Python list or other iterable"
+)
+@pytest.mark.parametrize(
+    'expression, expected',
+    [
+        (lambda data: data["a"], 'JSON_EXTRACT(data, :data_1)'),
+        (lambda data: data["a"].as_json(), 'JSON_EXTRACT(data, :data_1)'),
+        (lambda data: data["a"].as_string(), 'JSON_EXTRACT_SCALAR(data, :data_1)'),
+        (lambda data: data["a"].as_integer(), 'CAST(JSON_EXTRACT_SCALAR(data, :data_1) AS INTEGER)'),
+        (lambda data: data["a"].as_float(), 'CAST(JSON_EXTRACT_SCALAR(data, :data_1) AS DOUBLE)'),
+        (lambda data: data["a"].as_numeric(10, 2), 'CAST(JSON_EXTRACT_SCALAR(data, :data_1) AS DECIMAL(10, 2))'),
+        (lambda data: data["a"].as_boolean(), 'CAST(JSON_EXTRACT_SCALAR(data, :data_1) AS BOOLEAN)'),
+        (lambda data: data[("a", "b")].as_string(), 'JSON_EXTRACT_SCALAR(data, :data_1)'),
+    ]
+)
+@pytest.mark.parametrize('json_type', [JSON, GenericJSON])
+def test_json_accessors(dialect, expression, expected, json_type):
+    data = column('data', json_type)
+    query = select(expression(data).label('v')).compile(dialect=dialect)
+    assert str(query) == f'SELECT {expected} AS v'
+
+
+@pytest.mark.skipif(
+    sqlalchemy_version() < "1.4",
+    reason="columns argument to select() must be a Python list or other iterable"
+)
+def test_json_accessor_in_comparison(dialect):
+    data = column('data', JSON)
+    statement = select(column('id')).where(data["a"].as_integer() == 5)
+    query = statement.compile(dialect=dialect)
+    assert str(query) == 'SELECT id \nWHERE CAST(JSON_EXTRACT_SCALAR(data, :data_1) AS INTEGER) = :param_1'
