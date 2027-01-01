@@ -13,6 +13,7 @@ import datetime
 import json
 import threading
 import uuid
+from unittest.mock import Mock
 from unittest.mock import patch
 
 import httpretty
@@ -640,3 +641,82 @@ def test_time_from_ticks(ticks):
     result = TimeFromTicks(ticks)
     assert isinstance(result, datetime.time)
     assert result == datetime.datetime.fromtimestamp(ticks).time()
+
+
+def _connection_with_transaction():
+    conn = connect("coordinator", user="test")
+    transaction = Mock()
+    conn._transaction = transaction
+    return conn, transaction
+
+
+def test_connection_context_manager_commits_on_success():
+    conn, transaction = _connection_with_transaction()
+
+    with patch.object(conn, "close") as close:
+        with conn:
+            pass
+
+    transaction.commit.assert_called_once_with()
+    transaction.rollback.assert_not_called()
+    close.assert_called_once_with()
+
+
+def test_connection_context_manager_rolls_back_on_exception():
+    conn, transaction = _connection_with_transaction()
+
+    with patch.object(conn, "close") as close:
+        with pytest.raises(ValueError, match="application error"):
+            with conn:
+                raise ValueError("application error")
+
+    transaction.commit.assert_not_called()
+    transaction.rollback.assert_called_once_with()
+    close.assert_called_once_with()
+
+
+def test_connection_context_manager_without_transaction_on_exception():
+    conn = connect("coordinator", user="test")
+
+    with patch.object(conn, "close") as close:
+        with pytest.raises(ValueError, match="application error"):
+            with conn:
+                raise ValueError("application error")
+
+    close.assert_called_once_with()
+
+
+def test_connection_context_manager_rolls_back_and_reraises_on_commit_failure():
+    conn, transaction = _connection_with_transaction()
+    transaction.commit.side_effect = RuntimeError("commit failed")
+
+    with patch.object(conn, "close") as close:
+        with pytest.raises(RuntimeError, match="commit failed"):
+            with conn:
+                pass
+
+    transaction.rollback.assert_called_once_with()
+    close.assert_called_once_with()
+
+
+def test_connection_context_manager_already_aborted_transaction():
+    # A statement error caught inside the block aborts the transaction on
+    # the server. Exiting the block then rolls it back instead of raising
+    # a second error for a failure the caller already handled.
+    conn, transaction = _connection_with_transaction()
+    aborted = trino.exceptions.TrinoUserError(
+        {
+            "errorName": "TRANSACTION_ALREADY_ABORTED",
+            "message": "Current transaction has already been aborted",
+        }
+    )
+    commit_error = trino.exceptions.DatabaseError("failed to commit transaction")
+    commit_error.__cause__ = aborted
+    transaction.commit.side_effect = commit_error
+
+    with patch.object(conn, "close") as close:
+        with conn:
+            pass
+
+    transaction.rollback.assert_called_once_with()
+    close.assert_called_once_with()

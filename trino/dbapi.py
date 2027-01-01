@@ -327,10 +327,24 @@ class Connection:
 
     def __exit__(self, exc_type, exc_value, traceback):
         try:
-            self.commit()
-        except Exception:
-            self.rollback()
-        else:
+            if exc_type is None:
+                try:
+                    self.commit()
+                except Exception as commit_error:
+                    self.rollback()
+                    # A statement error handled inside the block leaves the
+                    # transaction aborted on the server, so committing it
+                    # can only roll it back. That is not a new failure for
+                    # the caller, who already saw the original error.
+                    cause = commit_error.__cause__ or commit_error
+                    if not (
+                        isinstance(cause, trino.exceptions.TrinoQueryError)
+                        and cause.error_name == "TRANSACTION_ALREADY_ABORTED"
+                    ):
+                        raise
+            elif self.transaction is not None:
+                self.rollback()
+        finally:
             self.close()
 
     def close(self):
