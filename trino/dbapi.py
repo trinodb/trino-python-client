@@ -327,10 +327,15 @@ class Connection:
 
     def __exit__(self, exc_type, exc_value, traceback):
         try:
-            self.commit()
-        except Exception:
-            self.rollback()
-        else:
+            if exc_type is None:
+                try:
+                    self.commit()
+                except Exception:
+                    self.rollback()
+                    raise
+            elif self.transaction is not None:
+                self.rollback()
+        finally:
             self.close()
 
     def close(self):
