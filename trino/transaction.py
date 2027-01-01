@@ -89,7 +89,7 @@ class Transaction:
         except Exception as err:
             raise trino.exceptions.DatabaseError(
                 "failed to commit transaction {}: {}".format(self._id, err)
-            )
+            ) from err
         self._id = NO_TRANSACTION
         self._request.transaction_id = self._id
 
@@ -100,6 +100,6 @@ class Transaction:
         except Exception as err:
             raise trino.exceptions.DatabaseError(
                 "failed to rollback transaction {}: {}".format(self._id, err)
-            )
+            ) from err
         self._id = NO_TRANSACTION
         self._request.transaction_id = self._id

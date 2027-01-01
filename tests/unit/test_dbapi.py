@@ -697,3 +697,26 @@ def test_connection_context_manager_rolls_back_and_reraises_on_commit_failure():
 
     transaction.rollback.assert_called_once_with()
     close.assert_called_once_with()
+
+
+def test_connection_context_manager_already_aborted_transaction():
+    # A statement error caught inside the block aborts the transaction on
+    # the server. Exiting the block then rolls it back instead of raising
+    # a second error for a failure the caller already handled.
+    conn, transaction = _connection_with_transaction()
+    aborted = trino.exceptions.TrinoUserError(
+        {
+            "errorName": "TRANSACTION_ALREADY_ABORTED",
+            "message": "Current transaction has already been aborted",
+        }
+    )
+    commit_error = trino.exceptions.DatabaseError("failed to commit transaction")
+    commit_error.__cause__ = aborted
+    transaction.commit.side_effect = commit_error
+
+    with patch.object(conn, "close") as close:
+        with conn:
+            pass
+
+    transaction.rollback.assert_called_once_with()
+    close.assert_called_once_with()
