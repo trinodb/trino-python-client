@@ -816,7 +816,6 @@ def test_get_view_names_raises(trino_connection):
 
 
 @pytest.mark.parametrize('trino_connection', ['system'], indirect=True)
-@pytest.mark.skipif(trino_version() == 351, reason="version() not supported in older Trino versions")
 def test_version_is_lazy(trino_connection):
     _, conn = trino_connection
     # The suite can run against a reused, long-lived cluster. Count queries relative to
@@ -873,7 +872,6 @@ def _assert_no_lingering_query(cur, query_substring, timeout_seconds=10):
     )
 
 
-@pytest.mark.skipif(trino_version() == 351, reason="Dynamic catalogs not supported")
 def test_get_indexes_returns_empty_for_iceberg_table(run_trino):
     host, port = run_trino
     catalog_name = "test_iceberg"
@@ -921,7 +919,6 @@ def test_get_indexes_returns_empty_for_iceberg_table(run_trino):
         conn.close()
 
 
-@pytest.mark.skipif(trino_version() == 351, reason="Dynamic catalogs not supported")
 @pytest.mark.parametrize("schema_name", ["test_schema", "test-schema"])
 def test_get_indexes_returns_partitions_for_hive_table(run_trino, schema_name):
     host, port = run_trino
