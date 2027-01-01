@@ -29,6 +29,7 @@ from sqlalchemy.sql import table
 from sqlalchemy.sql.sqltypes import VARBINARY as GenericVARBINARY
 
 from tests.unit.conftest import sqlalchemy_version
+from trino.sqlalchemy.datatype import ROW
 from trino.sqlalchemy.datatype import VARBINARY
 from trino.sqlalchemy.dialect import TrinoDialect
 
@@ -266,3 +267,17 @@ def test_varbinary_create_table():
     statement = CreateTable(table_with_binary)
     query = statement.compile(dialect=TrinoDialect())
     assert 'data VARBINARY' in str(query)
+
+
+def test_row_create_table():
+    metadata = MetaData()
+    table_with_row = Table(
+        'table_with_row',
+        metadata,
+        Column('named', ROW([("a", Integer()), ("b", String())])),
+        Column('unnamed', ROW([(None, Integer()), ("b", String())])),
+    )
+    statement = CreateTable(table_with_row)
+    query = str(statement.compile(dialect=TrinoDialect()))
+    assert 'named ROW(a INTEGER, b VARCHAR)' in query
+    assert 'unnamed ROW(INTEGER, b VARCHAR)' in query

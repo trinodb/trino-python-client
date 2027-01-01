@@ -90,6 +90,7 @@ parse_array_testcases = {
     "array(array(varchar(10)))": ARRAY(VARCHAR(10), dimensions=2),
     "array(map(char, integer))": ARRAY(MAP(CHAR(), INTEGER())),
     "array(row(a integer, b varchar))": ARRAY(ROW([("a", INTEGER()), ("b", VARCHAR())])),
+    "array(row(integer, varchar))": ARRAY(ROW([(None, INTEGER()), (None, VARCHAR())])),
 }
 
 
@@ -160,6 +161,36 @@ parse_row_testcases = {
             (r"foo,bar", VARCHAR()),
             (r"foo(bar)", VARCHAR()),
             (r'foo"bar', VARCHAR()),
+        ]
+    ),
+    "row(integer, varchar)": ROW(
+        attr_types=[
+            (None, INTEGER()),
+            (None, VARCHAR()),
+        ]
+    ),
+    'row("a" integer, varchar(10))': ROW(
+        attr_types=[
+            ("a", INTEGER()),
+            (None, VARCHAR(10)),
+        ]
+    ),
+    "row(decimal(20,3), array(row(integer)))": ROW(
+        attr_types=[
+            (None, DECIMAL(20, 3)),
+            (None, ARRAY(ROW([(None, INTEGER())]))),
+        ]
+    ),
+    "row(timestamp(3) with time zone, time with time zone)": ROW(
+        attr_types=[
+            (None, TIMESTAMP(3, timezone=True)),
+            (None, TIME(timezone=True)),
+        ]
+    ),
+    "row(date varchar, time timestamp(3))": ROW(
+        attr_types=[
+            ("date", VARCHAR()),
+            ("time", TIMESTAMP(3)),
         ]
     ),
 }
