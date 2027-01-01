@@ -261,6 +261,24 @@ def aware_split(
     yield string[i:]
 
 
+# The types whose names have a space outside parentheses
+_SPACED_TYPE = re.compile(
+    r"^(?:(?:time|timestamp)\s*(?:\(\s*\d+\s*\))?\s+with(?:out)?\s+time\s+zone"
+    r"|interval\s+(?:year\s+to\s+month|day\s+to\s+second))$"
+)
+
+
+def _split_row_field(field: str) -> Tuple[Optional[str], str]:
+    """
+    Split a field of a row type into its name, or None if it has none, and its type
+    """
+    parts = list(aware_split(field, delimiter=" ", maxsplit=1))
+    if len(parts) == 1 or (not field.startswith('"') and _SPACED_TYPE.match(field)):
+        return None, field
+    name, type_str = parts
+    return unquote(name), type_str
+
+
 def parse_sqltype(type_str: str) -> TypeEngine:
     type_str = type_str.strip().lower()
     match = re.match(r"^(?P<type>\w+)\s*(?:\((?P<options>.*)\))?", type_str)
@@ -286,8 +304,7 @@ def parse_sqltype(type_str: str) -> TypeEngine:
     elif type_name == "row":
         attr_types: List[Tuple[Optional[str], SQLType]] = []
         for attr in aware_split(type_opts):
-            attr_name, attr_type_str = aware_split(attr.strip(), delimiter=" ", maxsplit=1)
-            attr_name = unquote(attr_name)
+            attr_name, attr_type_str = _split_row_field(attr.strip())
             attr_type = parse_sqltype(attr_type_str)
             attr_types.append((attr_name, attr_type))
         return ROW(attr_types)

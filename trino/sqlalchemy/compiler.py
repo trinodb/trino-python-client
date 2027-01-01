@@ -272,7 +272,11 @@ class TrinoTypeCompiler(compiler.GenericTypeCompiler):
         return f'ARRAY({self.process(type_.item_type, **kw)})'
 
     def visit_ROW(self, type_, **kw):
-        return f'ROW({", ".join(f"{name} {self.process(attr_type, **kw)}" for name, attr_type in type_.attr_types)})'
+        fields = (
+            self.process(attr_type, **kw) if name is None else f"{name} {self.process(attr_type, **kw)}"
+            for name, attr_type in type_.attr_types
+        )
+        return f'ROW({", ".join(fields)})'
 
 
 class TrinoIdentifierPreparer(compiler.IdentifierPreparer):

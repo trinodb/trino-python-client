@@ -117,6 +117,27 @@ def test_define_and_create_table(trino_connection):
         metadata.drop_all(engine)
 
 
+@pytest.mark.parametrize('trino_connection', ['memory'], indirect=True)
+def test_reflect_row_with_unnamed_fields(trino_connection):
+    engine, conn = trino_connection
+
+    if not engine.dialect.has_schema(conn, "test"):
+        with engine.begin() as connection:
+            connection.execute(sqla.schema.CreateSchema("test"))
+    with engine.begin() as connection:
+        connection.execute(sqla.text(
+            "CREATE TABLE test.row_unnamed (id integer, r row(integer, a varchar), l array(row(bigint)))"
+        ))
+    try:
+        columns = {c["name"]: c["type"] for c in sqla.inspect(engine).get_columns("row_unnamed", schema="test")}
+        assert isinstance(columns["id"], sqla.sql.sqltypes.Integer)
+        assert [name for name, _ in columns["r"].attr_types] == [None, "a"]
+        assert [name for name, _ in columns["l"].item_type.attr_types] == [None]
+    finally:
+        with engine.begin() as connection:
+            connection.execute(sqla.text("DROP TABLE test.row_unnamed"))
+
+
 @pytest.mark.skipif(
     sqlalchemy_version() < "1.4",
     reason="columns argument to select() must be a Python list or other iterable"
